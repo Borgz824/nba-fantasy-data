@@ -217,3 +217,73 @@ python predictive_matchup.py --stats output/player_game_logs.csv --source-as-of 
 Older snapshots are allowed only in exploratory mode and cannot establish point-in-time backtest validity. A failed validation returns a private blocker report where possible and a nonzero process exit; input/artifact errors replace an old result with a blocked report after the output path has been validated. Check return code, ready status, source status and timestamps every time, never treat an old output as a fresh run.
 
 No fantasy prediction or player roster data is committed or uploaded by Actions. Live Flaim/UAT and later Phase 5.5 calibration require actual verified point-in-time snapshots. Phase 5.3 depends on Phase 5.0–5.2.
+
+## Phase 5.4: Intelligent Streaming & Roster Optimizer (private, read-only)
+
+`streaming_optimizer.py` compares a verified Phase 5.3 HOLD lineup against feasible **immediate one-for-one add/drop plans**, using paired statistical simulations. One move per plan is the default; optionally screen simultaneous two-move plans with `--max-moves 2`. It does not execute moves, assume a free agent is available, optimize future sequential cycling, include waiver claims, or forecast long-term player value.
+
+### Decision process
+
+1. Validate the complete Phase 5.3 private matchup and both rosters, identity/sample/freshness gates, current totals, and certified public artifact hashes.
+2. Validate the separately captured private market snapshot (no more than one hour after the matchup capture), remaining acquisition budget, roster limit, verified calendar and game cap. Exclude protected/locked/undroppable players, non-immediate or not-reviewed free agents, unresolved identities and ambiguous/duplicate ESPN identities.
+3. Require the user-supplied dated HOLD assignments to reproduce all Phase 5.3 own-team remaining-start counts. Every remaining lineup date and every own-roster/candidate ID needs an explicit eligible-slot list, even when empty. These are verified **counted game opportunities** in the league's lineup timezone, not automatically inferred NBA fixtures. Current slots already used/locked should not be advertised as open; exclude already-counted games.
+4. Enumerate simultaneous equal-size add/drop combinations within the move budget. Preserve retained HOLD assignments. Use deterministic maximum-cardinality matching for the additions in free eligible slots on each date, fill chronologically subject to the remaining game cap, and reject plans where any addition receives no feasible start. Other rules (position caps, roster locks, acquisition timing, game caps, eligibility, limits) must already be accounted for when attesting inputs. This is not a global reoptimization of all lineups or selective benching solver.
+5. Compare plans against HOLD with paired whole-appearance bootstrap trials: same sampled player appearances for retained players and the same simulated opponent in every alternative. Default 2,000 trials, 50/50 season and last-10 mixture, seed 42. Report matchup/category outcome frequencies, paired win-frequency gain and Monte Carlo sampling error, expected category wins, category improvements/regressions, net remaining starts and proposed dated slot assignments.
+6. Rank defined-outcome scenarios by conditional matchup win-frequency gain, expected category-win gain and fewer moves. Return HOLD unless a candidate's gain reaches the larger of 1 percentage point and 2.58 paired Monte Carlo standard errors, without reducing expected category wins. These are chosen screening heuristics, not calibrated decision confidence intervals or multiple-testing controls. An undefined category outcome prevents ranking; do not silently treat it as zero. The report may identify a `REVIEW_MOVE` in certified mode or `REVIEW_SCENARIO_ONLY` in exploratory mode, never execute a transaction.
+
+The default screening cap is 100 combinations; if the eligible combinations exceed it, the optimizer blocks rather than silently truncating candidates. Explicitly shortlist the verified market/drop pool or reduce `--max-moves`. Results apply only to that supplied pool and retained HOLD plan. A gain in current-matchup simulation may sacrifice rest-of-season value; protect valuable players explicitly, and re-check Yahoo/Flaim and current news before any action.
+
+### Private input format
+
+Use the Phase 5.3 combined roster and one matchup JSON plus an optimizer snapshot. The following **illustrative** example intentionally has verification flags false. Replace IDs, dates, positions, market and eligibility data with verified inputs; do not flip flags until independently reviewed. Each date is a provider lineup date in the given IANA timezone; day one is the matchup snapshot's local date; cover every date through the applicable matchup horizon. Each unique slot name stands for a specific available eligible lineup slot, not a new NBA position. One player can occupy at most one slot per day. Include all own roster IDs and supplied free-agent IDs in the calendar; opponent starts are already verified by Phase 5.3. Explicitly supply null for `remaining_game_cap` only when the league has no applicable remaining cap.
+
+```json
+{
+  "optimizer_schema_version": 1,
+  "league_id": "478.l.31010",
+  "week": 9,
+  "captured_at_utc": "2026-12-22T03:00:00Z",
+  "moves_remaining": 1,
+  "roster_limit": 13,
+  "validation": {
+    "market_verified": false,
+    "drop_eligibility_verified": false,
+    "transaction_rules_verified": false,
+    "calendar_verified": false,
+    "immediate_effective_verified": false,
+    "game_cap_verified": false,
+    "other_constraints_accounted_for": false,
+    "baseline_aligned": false
+  },
+  "drop_candidates": [
+    {"player_id": "1001", "can_drop_now": false, "protected": true, "locked": false}
+  ],
+  "free_agents": [
+    {"playerId": "3001", "name": "Example only", "team": "BOS", "status": "",
+     "acquisitionState": "free_agent", "available_now": false, "availability_reviewed": false,
+     "effective_for_all_remaining_dates": false}
+  ],
+  "calendar": {
+    "timezone": "America/New_York",
+    "end_date": "2026-12-22",
+    "slots_by_date": {"2026-12-21": ["G1"], "2026-12-22": ["G1"]},
+    "hold_assignments": {"2026-12-21": {"G1": "1001"}, "2026-12-22": {"G1": "1001"}},
+    "eligible_slots_by_player": {
+      "1001": {"2026-12-21": ["G1"], "2026-12-22": ["G1"]},
+      "3001": {"2026-12-21": [], "2026-12-22": ["G1"]}
+    },
+    "remaining_game_cap": null
+  }
+}
+```
+
+The Phase 5.3 hold snapshot must include every actual rostered player, and start counts must match dated HOLD assignments exactly. The listed illustrative eligible opportunities do not prove real schedule or player availability. A free agent needs explicit current market availability, availability review, and immediate eligibility for the full remaining horizon. Delayed adds and same-day games that cannot count are excluded. Use the full daily slot calendar, including empty availability dates; use a separate slot ID for each duplicated league position. If other caps or restrictions cannot be represented or independently accounted for, do not attest the calendar/rules.
+
+### Run
+
+```bash
+python streaming_optimizer.py --certified-dir output --target-date 2026-12-21 --rosters private/rosters.json --matchup private/matchup.json --optimizer private/optimizer.json --out private/streaming_report.json
+# Optional: --crosswalk private/identity_crosswalk.json --max-moves 2 --trials 5000 --seed 42 --recent-weight 0.5
+```
+
+For explicitly exploratory historical software/scenario checks, replace `--certified-dir output --target-date ...` with `--stats output/player_game_logs.csv --source-as-of "$ACTUAL_STATS_CAPTURE_UTC"`. Such output is labeled `exploratory_unverified`; it is not a current Yahoo recommendation or a point-in-time backtest. No private market snapshot, player lineup, or prediction is ever uploaded by collector Actions. A blocked input generates a private blocker report where possible, exits nonzero and cannot be interpreted as a new actionable plan. The legacy Phase 4 add/drop evaluator remains unchanged. Phase 5.4 requires Phase 5.0–5.3 and live UAT before production rollout.
