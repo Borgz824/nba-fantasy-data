@@ -142,3 +142,78 @@ python player_performance.py --stats output/player_game_logs.csv --as-of 2026-12
 Optional private roster arguments also work in exploratory mode. The file is labeled `exploratory_unverified`, not a certified release. A timezone-aware game-start cutoff excludes later game-start rows, but cannot establish when the result became available. Certified mode uses the manifest generation timestamp as its cutoff, even if an older target slate is requested; it is not a historical-as-of-slate snapshot. The corrected season snapshot is not a point-in-time backtesting dataset. A historical query against a current roster does not reconstruct historical league membership. A stable ESPN athlete ID preserves all confirmed appearances across observed teams; it does not prove the player's current NBA team or injury status. Phase 5.3 will handle predictive scenarios separately.
 
 Phase 5.2 depends on Phase 5.0/5.1 and requires live collector UAT before production rollout.
+
+## Phase 5.3: Predictive Matchup Engine (private, conditional)
+
+`predictive_matchup.py` uses a fresh verified Phase 5.2 release and privately supplied Flaim/Yahoo matchup and roster inputs. It does **not** run in the public collector workflow: matchup projections and roster data stay under a local `private/` directory. The legacy Phase 4.2 point-estimate engine remains available; do not confuse its name-keyed scenario with this ID-keyed simulator.
+
+### What the new report provides
+
+- Current category totals and wins/losses/ties/unknowns for NetMon (9 categories) and PWT (13 categories).
+- Conditional final category median, 10th/90th simulation percentiles and signed margin (positive favors our side, including reversed turnovers).
+- Conditional category win/loss/tie/unknown simulation frequencies, whole-matchup frequency, scoreline distribution, trailing-category comeback frequencies, and strict counting-stat targets against the median simulated opponent total. A counting target is illustrative, not a feasible lineup prescription.
+- Whole historical appearance sampling retains within-player counting/shooting/rebound relationships. A default 50% season / 50% last-10 empirical mixture provides a transparent recency heuristic. Season includes the recent games; the mixture is not a 50% weighting of disjoint periods. Set `--recent-weight 0` for a season-only sensitivity run, or `1` for last-10-only. Default 5,000 trials, integer seed 42. Shooting is accumulated using makes/attempts; no attempts is unknown, not 0%. Exact ratios are compared; provider rounding/tie rules may differ.
+- No cross-player/team/schedule dependencies, injury probability, replacement starts or role forecasts. These are **uncalibrated conditional simulation frequencies**, not validated predictions of true win probability. The p10–p90 range is a simulation interval conditional on defined values, not a calibrated confidence interval. No guaranteed comeback or Yahoo write.
+
+### Prepare inputs privately
+
+1. Extract the fresh certified collector ZIP (validate intended NBA Eastern slate). Fetch current matchups and complete rosters separately through Flaim. Convert the matchup export (actual capture timestamp, not conversion time):
+
+```bash
+python flaim_matchup_adapter.py --flaim private/flaim_matchups.json --league-id "$LEAGUE_ID" --team-id "$TEAM_ID" --captured-at-utc "$ACTUAL_CAPTURE_UTC" --out private/matchup.json
+```
+
+2. Provide a combined `private/rosters.json` with one league entry per league, containing **both** teams' entire current player lists with names, Yahoo player IDs, NBA teams, current injury designations, eligibility/slot evidence reviewed separately. The snapshot's two side lists must be disjoint and exactly cover this combined roster. Mark rosters, remaining starts, scoring, availability and data alignment as verified **only after checking** the current provider roster/lineups, weekly schedule, eligible slots, roster locks, game caps and injury status, and that there are no live/hanging partial-game totals. Counts are expected counted future appearances conditional on the verified scenario, not simply remaining NBA scheduled games. A zero must be explicit; do not silently omit players or substitute missing values.
+
+3. The adapter now requires its output to be under a private directory, outside public output/cache; it sets the new verification fields false and leaves lists/counts empty. The required Phase 5.3 snapshot shape (illustrative IDs and totals; not real Yahoo roster data):
+
+```json
+{
+  "projection_schema_version": 1,
+  "league_id": "478.l.31010",
+  "week": 9,
+  "captured_at_utc": "2026-12-22T03:00:00Z",
+  "validation": {
+    "current_totals_complete": false,
+    "rosters_verified": false,
+    "future_starts_verified": false,
+    "availability_reviewed": false,
+    "scoring_rules_verified": false,
+    "no_live_games": false,
+    "baseline_aligned": false
+  },
+  "ours": {
+    "team_id": "101",
+    "current_totals": {"fgm":10,"fga":20,"ftm":4,"fta":5,"3pm":2,"pts":26,"reb":10,"ast":5,"stl":2,"blk":1,"to":4},
+    "player_ids": ["1001"],
+    "remaining_starts_by_id": {"1001": 2}
+  },
+  "opponent": {
+    "team_id": "102",
+    "current_totals": {"fgm":10,"fga":20,"ftm":4,"fta":5,"3pm":2,"pts":26,"reb":10,"ast":5,"stl":2,"blk":1,"to":4},
+    "player_ids": ["2001"],
+    "remaining_starts_by_id": {"2001": 2}
+  }
+}
+```
+
+PWT additionally requires `3pa`, `oreb` and `dreb`. Replace all illustrative values from actual verified data; flags above intentionally block a prediction. The adapter's legacy `remaining_games` is ignored. Multiple matchups can be passed under a root `"leagues"` array. A private reviewed crosswalk is optional. The engine validates required counting/shooting components and arithmetic independently, rejects conflicting duplicate adapter totals, and requires capture alignment (public source capture at or before private snapshot, at most 12 hours apart; public freshness gate and private snapshot freshness at runtime). `baseline_aligned` means the snapshot accounts for all completed games relevant to the matchup and remaining starts exclude games already counted; capture timestamps alone cannot prove that.
+
+Positive starts require a matched player, at least five confirmed historical appearances, no unresolved injury/team designation, and an observed appearance within 14 days of source capture. The last observed public NBA game must be within three days of capture. These are conservative guardrails chosen for Phase 5.3, not calibrated thresholds. Unmatched zero-start players remain in the audit without being assigned zero historical production. A blocked league gets no partial prediction. Certified release validation includes the source manifest, SQLite export and Phase 5.2 report hashes.
+
+### Run
+
+```bash
+python predictive_matchup.py --certified-dir output --target-date 2026-12-21 --rosters private/rosters.json --matchups private/matchup.json --out private/prediction.json
+# Optional: --crosswalk private/identity_crosswalk.json --trials 10000 --seed 42 --recent-weight 0.5
+```
+
+For explicitly exploratory historical inputs (not a certified forecast), use `--stats` instead of `--certified-dir` and provide `--source-as-of` in place of `--target-date`:
+
+```bash
+python predictive_matchup.py --stats output/player_game_logs.csv --source-as-of "$ACTUAL_STATS_CAPTURE_UTC" --rosters private/rosters.json --matchups private/matchup.json --out private/prediction_exploratory.json
+```
+
+Older snapshots are allowed only in exploratory mode and cannot establish point-in-time backtest validity. A failed validation returns a private blocker report where possible and a nonzero process exit; input/artifact errors replace an old result with a blocked report after the output path has been validated. Check return code, ready status, source status and timestamps every time, never treat an old output as a fresh run.
+
+No fantasy prediction or player roster data is committed or uploaded by Actions. Live Flaim/UAT and later Phase 5.5 calibration require actual verified point-in-time snapshots. Phase 5.3 depends on Phase 5.0–5.2.
