@@ -64,6 +64,12 @@ jobs:
         env:
           TARGET_DATE: ${{ steps.collect.outputs.target_date }}
         run: python player_store.py --target-date "$TARGET_DATE"
+      - name: Generate certified public player performance profiles
+        id: performance
+        if: steps.store.outcome == 'success'
+        env:
+          TARGET_DATE: ${{ steps.collect.outputs.target_date }}
+        run: python player_performance.py --certified-dir output --target-date "$TARGET_DATE"
       - name: Save validated game and store cache
         continue-on-error: true
         if: always() && !cancelled() && steps.collect.outputs.cache_safe == 'true'
@@ -72,7 +78,7 @@ jobs:
           path: collector-cache/
           key: nba-collector-v3-2026-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Publish certified post-game artifact
-        if: steps.store.outcome == 'success'
+        if: steps.performance.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: nba-season-data-${{ github.run_number }}
@@ -80,7 +86,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish diagnostic artifact (not post-game ready)
-        if: always() && !cancelled() && steps.store.outcome != 'success'
+        if: always() && !cancelled() && steps.performance.outcome != 'success'
         uses: actions/upload-artifact@v4
         with:
           name: nba-diagnostic-${{ github.run_number }}
@@ -94,6 +100,7 @@ jobs:
           TARGET_DATE: ${{ steps.collect.outputs.target_date }}
           GATE_OUTCOME: ${{ steps.gate.outcome }}
           STORE_OUTCOME: ${{ steps.store.outcome }}
+          PERFORMANCE_OUTCOME: ${{ steps.performance.outcome }}
         run: |
           {
             echo "## NBA collector"
@@ -101,6 +108,7 @@ jobs:
             echo "- NBA date (ET): ${TARGET_DATE:-UNKNOWN}"
             echo "- Release gate: ${GATE_OUTCOME:-skipped}"
             echo "- Persistent store: ${STORE_OUTCOME:-skipped}"
+            echo "- Player performance: ${PERFORMANCE_OUTCOME:-skipped}"
             if [[ -f output/coverage.json ]]; then
               python - <<'PY'
           import json
