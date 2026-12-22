@@ -479,3 +479,92 @@ capture and evaluation can be orchestrated by an authorized connector
 session without manual lineup spreadsheets. Until a prospective actual
 final result is evaluated, predictions and streaming decisions remain staged,
 not production-certified. No fantasy transactions are automated.
+
+## Phase 6.3: Scheduled private daily shadow analysis
+
+`scheduled_analysis.py` is the single private entry point for the connector
+session. It consumes the Phase 6.2 raw capture bundle directly, freezes the
+certified eight-file release, validates current official category scores and
+current roster identities, emits certified NBA slate player profiles, and
+runs and archives the estimated-start shadow model. It deliberately does
+not set the verified-start flag or run streaming transactions. Scoreboard and
+post-game sections survive a blocked forecast; if the public artifact is
+missing or invalid, only the fresh provider scoreboard is reported.
+
+### Daily operation
+
+Use an authorized connected session (e.g. scheduled ChatGPT analysis) to
+retrieve fresh Flaim session, league rules, matchup summaries and both
+current team rosters; use actual capture UTC timestamps and original tool
+payloads. Retrieve the latest *successful certified* NBA collector release
+from GitHub Actions, not a diagnostic artifact or arbitrary local CSV. Select
+the most recent completed NBA Eastern slate and verify its date and coverage.
+Retrieve the upcoming official schedule over the required horizon and the
+latest available dated injury report; preserve partial/missing statuses.
+Do not send the private capture or private output to GitHub.
+
+```bash
+python scheduled_analysis.py daily --certified-dir /path/to/certified \
+  --target-date YYYY-MM-DD --capture private/capture.json \
+  --shadow-dir private/shadow --out private/run_TIMESTAMP.json
+```
+
+`READY_SHADOW` requires all requested leagues' descriptive stages and
+shadow forecasts (or official final skip) to pass. `PARTIAL` retains
+validated sections, `BLOCKED` means none passed. All incomplete runs exit
+nonzero and report the exact blocked stage. A provider scoreboard is
+separate from the certified NBA baseline; do not call current roster
+players' earlier NBA performances counted fantasy lineup contributions.
+On late/early game days, schedule/coverage gates can block forecasting;
+do not loosen them to manufacture a result.
+
+### Private retention and evaluation
+
+Every successful new forecast is a hash-addressed private shadow receipt
+with exact evidence. Save the ZIP in a private Library or other authorized
+private store; private receipts must never appear in repository commits,
+CI logs, issues, public GitHub artifacts or PR descriptions.
+
+```bash
+python scheduled_analysis.py export --archive private/shadow/ARCHIVE_ID \
+  --zip private/Conditional_Shadow_ARCHIVE_ID.zip
+python scheduled_analysis.py restore --zip /path/to/private/archive.zip \
+  --shadow-dir private/shadow
+python scheduled_analysis.py pending --shadow-dir private/shadow \
+  --out private/pending_TIMESTAMP.json
+```
+
+Verify and restore all available unevaluated receipt ZIPs (including the
+Phase 6.2 Week 9 archive). ZIP restoration checks exact expected file names,
+size, hashes and archive identity; archived code is never executed. The
+pending inventory groups by exact league, week, and both teams, including
+the earliest available prospective receipt. Fetch matching historical
+week summaries from Flaim even when the current week rolled over. Include
+only the original provider envelopes with real capture times in private
+`{"finals":[{"captured_at_utc":"...","payload":{...}}]}`.
+Use separate run-specific output names and keep the report privately:
+
+```bash
+python scheduled_analysis.py evaluate --shadow-dir private/shadow \
+  --finals private/final_captures.json --out private/evaluation_TIMESTAMP.json
+```
+
+Nonfinal/missing outcomes remain pending; duplicate matching final
+captures are blocked. The earliest available receipt is the primary
+evaluation of each distinct matchup; other forecasts are separate
+correlated observations, not independent accuracy samples. If earlier
+archives are unavailable the primary designation is provisional. The
+verified-start ledger remains untouched; do not fit the model or claim
+calibration from a small number of matchup results.
+
+### Deployment boundary
+
+The GitHub collector runs on its existing schedule with public data only.
+This worker needs a connected private caller to handle authorization,
+data retrieval and private persistence; GitHub does not possess Flaim
+credentials. Configure a daily shadow task after the evening collector,
+using the user's time zone. The first scheduled execution must demonstrate
+that connectors, certified artifacts, execution environment and private
+archive persistence are accessible; scheduling alone is not a successful
+unattended run. Until that and prospective official final evaluation are
+verified, keep #5–#10 staged; no production merge or automated roster moves.
