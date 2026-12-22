@@ -70,7 +70,7 @@ class ReadinessTests(unittest.TestCase):
     def test_schedule_completed_and_marker_required(self):
         # Synthetic schedule metadata is test-only, never part of live UAT.
         from zoneinfo import ZoneInfo
-        due=ISSUE.astimezone(ZoneInfo("Asia/Manila")).replace(hour=22,minute=0,second=0,microsecond=0)
+        due=ISSUE.astimezone(ZoneInfo("Asia/Manila")).replace(hour=14,minute=0,second=0,microsecond=0)
         if due>ISSUE:due-=timedelta(days=1)
         now=ISSUE+timedelta(minutes=1)
         rec=read_archive(self.root/self.aid)
@@ -78,13 +78,22 @@ class ReadinessTests(unittest.TestCase):
         r={"id":"r1","recorded_status":"completed","scheduled_for":due.isoformat(),"started_at":due.isoformat(),"completed_at":now.isoformat()}
         z={"run_id":"r1","scheduled_for":due.isoformat(),"created_at":now.isoformat(),"content_text":marker,
            "is_failure_message":False,"requires_user_action":False,"content_truncated":False}
-        a={"id":TASK,"is_enabled":True,"schedule_status":"active","run_details":{"last_run":r,"latest_result":z}}
+        a={"id":TASK,"is_enabled":True,"schedule_status":"active","default_timezone":"Asia/Manila",
+           "timing_mode":"exact_schedule","schedule":"BEGIN:VEVENT\nDTSTART;TZID=Asia/Manila:"+due.strftime("%Y%m%dT%H%M%S")+"\nRRULE:FREQ=DAILY\nEND:VEVENT",
+           "run_details":{"last_run":r,"latest_result":z}}
         check=lambda: schedule_gate(a,self.report,self.root,SHA,TASK,due,now)["status"]
         self.assertEqual(check(),"PASS")
         z["run_id"]="other";self.assertEqual(check(),"BLOCKED");z["run_id"]="r1"
         z["content_text"]="completed";self.assertEqual(check(),"BLOCKED");z["content_text"]=marker
         r["recorded_status"]="failed";self.assertEqual(check(),"BLOCKED");r["recorded_status"]="completed"
-        z["content_truncated"]=True;self.assertEqual(check(),"BLOCKED")
+        z["content_truncated"]=True;self.assertEqual(check(),"BLOCKED");z["content_truncated"]=False
+        observed=a["schedule"];a["schedule"]=observed.replace("T140000","T220000")
+        self.assertEqual(check(),"BLOCKED");a["schedule"]=observed
+        a["timing_mode"]="condition_watch";self.assertEqual(check(),"BLOCKED");a["timing_mode"]="exact_schedule"
+        self.assertEqual(schedule_gate(a,self.report,self.root,SHA,TASK,due+timedelta(days=1),now)["status"],"BLOCKED")
+        old=r["scheduled_for"];r["scheduled_for"]=(due-timedelta(hours=8)).isoformat()
+        z["scheduled_for"]=r["scheduled_for"];self.assertEqual(check(),"BLOCKED")
+        r["scheduled_for"]=old;z["scheduled_for"]=old;self.assertEqual(check(),"PASS")
     def test_both_prospective_finals_not_statistical_release(self):
         now=ISSUE+timedelta(days=6);caps=[]
         for e in self.b["leagues"]:
