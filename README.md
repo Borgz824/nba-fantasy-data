@@ -694,11 +694,13 @@ Include the emitted line verbatim in that scheduled result. It binds the
 candidate SHA, two-league READY_SHADOW report and archive ID. For the audit,
 retrieve that exact daily report and actual task run record: completed,
 matching result/run IDs, no failure/truncation/action-required, scheduled
-at the approved daily Asia/Manila occurrence on or after the first due
-date, report issued during that run, and matching marker. The saved daily
-DTSTART and recurrence must match the approved first-due anchor. Separate
-pre-game/exception checks and inline or conditional retry reports cannot
-clear the primary scheduled-execution gate. The checker
+at an approved hourly Asia/Manila condition-watch occurrence on or after
+the first-due anchor, report issued during that run, and matching marker. The
+saved hourly DTSTART and recurrence must match the approved anchor. The
+primary report must bind a revalidated completed-slate trigger. A later quiet
+poll does not prove execution; only the actual matching historical completed
+run/result, if available, qualifies. Separate pre-game/exception checks and
+inline runs cannot clear the primary scheduled-execution gate. The checker
 does not independently authenticate connector snapshots or certify that
 a run was unattended; the authorized caller must not submit manual runs
 as scheduled evidence. An absent receipt is blocked, not assumed success.
@@ -706,7 +708,7 @@ as scheduled evidence. An absent receipt is blocked, not assumed success.
 ```bash
 python release_readiness.py audit --manifest private/inventory.json \
   --observations private/observations.json --commit EXACT_STAGED_SHA \
-  --task-id SAVED_TASK_ID --first-due 2026-12-23T14:00:00+08:00 \
+  --task-id SAVED_TASK_ID --first-due 2026-12-23T00:00:00+08:00 \
   --scheduled-report private/run_TIMESTAMP.json \
   --finals private/final_captures.json \
   --prior-evaluation private/prior_accuracy.json \
@@ -732,12 +734,8 @@ staged pending explicit review.
 
 ## Phase 6.6: Fantasy GM operating cadence
 
-The daily primary post-game job is scheduled at 14:00 Asia/Manila, after
-the 13:00 collector opportunity. Only analyze a completed Eastern NBA slate
-covered by a freshly certified release. If the collector fails or a game is
-still in progress, preserve supported provider scoreboard facts, block forecasts
-and perform a conditional recovery check after the 15:30 collector opportunity
-(around 16:30 Manila), without counting it as the primary scheduled run.
+The former 14:00/16:30 primary/retry schedule is superseded by Phase 6.7.
+Only analyze a completed Eastern NBA slate covered by a freshly certified release.
 
 A separate schedule-aware pre-game and exception monitor may check hourly.
 Resolve actual NBA tipoffs in Manila time (including early weekend and holiday
@@ -753,3 +751,71 @@ independent matchup. Keep private state and evidence in the user's Library;
 suppress duplicate alerts and reports. No automatic acquisitions, drops, or
 lineup moves, no changes to production data publication, and no automatic
 promotion. The existing official final and statistical review gates still apply.
+
+
+## Phase 6.7: Condition-based post-game trigger
+
+The post-game automation checks hourly and publishes only at the first
+observed opportunity after both independent slate completion and validated
+same-slate public collector output. There is no fixed 14:00 analysis or
+16:30 retry. This is polling, not a real-time trigger; a collector delay,
+GitHub Actions scheduling delay, or missing source may delay the report.
+The production collector continues to publish only fully certified releases.
+
+Capture a fresh schedule summary from an authorized NBA schedule source for
+NBA Eastern today minus three calendar days through today (include each
+stable game ID, scheduled UTC time, actual status, and home/away team alias).
+Cross-check against the official NBA schedule. Preserve actual source
+generation timestamp. Never infer final from elapsed time. Normalize the
+response to the documented private `{"date_from":"...", "date_to":"...",
+"generated_at":"...", "games":[{"id":"...", "scheduled":"...",
+"status":"closed", "home":"BOS", "away":"NYK"}]}` shape. Create
+`{"delivered_dates":["2026-12-21", ...]}` from actual previously delivered
+post-game reports and private Library day-specific receipts; the Dec 21 ET
+on-demand report was already delivered but is not unattended evidence.
+Look up the exact `GM_Postgame_<NBA_ET_date>.json` before every full run
+and immediately before creating a durable successful report. Keep the
+inventory private; if unavailable, fail closed rather than duplicate.
+
+```bash
+python postgame_trigger.py inspect --schedule private/slate.json   --delivered private/delivered.json --out private/slate_status.json
+python postgame_trigger.py authorize --schedule private/slate.json   --delivered private/delivered.json --certified-dir private/certified   --out private/authorization.json
+```
+
+Inspect picks the latest started Eastern slate. Scheduled/live/unknown games
+block it; explicitly excluded postponed/cancelled games are accounted for,
+not presented as final. The selected slate must contain at least one final.
+Do not fall back to an older slate when a newer slate is incomplete. A duplicate
+date or no started slate stays quiet. Only obtain the exact-main successful
+collector artifact for a completed slate. Authorize independently matches the
+slate counts and normalized final team pairs to the certified manifest and
+verified database, verifies the existing eight-file integrity/freshness gate,
+and checks date coverage and supplied delivered inventory. Missing/incomplete
+or mismatched sources block the run. The caller must use actual authorized
+GitHub run/artifact observations and retain provenance; the gate checks
+local certified data, not a cryptographically signed GitHub attestation.
+
+After authorized source and fresh provider captures, run ordinary
+`scheduled_analysis.py daily` and streaming/accuracy as before. Bind the
+exact authorization to the raw report, without changing its analysis.
+
+```bash
+python postgame_trigger.py bind --report private/run_TIMESTAMP.json   --authorization private/authorization.json --out private/bound_TIMESTAMP.json
+python release_readiness.py marker --report private/bound_TIMESTAMP.json   --archive private/restored/ARCHIVE_ID --commit EXACT_STAGED_SHA
+```
+
+Save a full report for a successfully analyzed slate once under the exact
+Library title `GM_Postgame_<NBA_ET_date>.json`; do not register a source-blocked
+poll as delivered. If both post-game sections are ready but forecast is
+blocked, deliver valid post-game sections with honest forecast limitations,
+deduplicate by slate, and do not issue a marker. The marker is valid only for
+both-league READY_SHADOW and requires recovered archive, bound trigger,
+exact candidate, and actual scheduled result; it revalidates the authorization
+against the archived public bytes. Quiet polls and manual executions do not
+qualify. Before the full run, if a latest slate is not complete, there is no
+matching certified release, or a successful receipt already exists, don't
+produce another full analysis. Report a persistent meaningful data blocker
+once, then stay quiet and retry on future checks when evidence changes.
+Pre-game and exception monitoring remains independent and no longer triggers
+post-game recovery. No change to financial or other automations, no roster
+mutation and no automatic merge or production promotion.
