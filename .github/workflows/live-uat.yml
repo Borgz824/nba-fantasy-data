@@ -1,0 +1,56 @@
+name: Phase 6 Live Collector UAT
+on:
+  push:
+    branches: [phase-6-live-uat]
+    paths: ['.github/workflows/live-uat.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase-6-live-uat
+  cancel-in-progress: false
+jobs:
+  live-certification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TARGET_DATE: '2026-12-21'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Regression suite
+        run: python -m unittest discover -v
+      - name: Collect and certify live NBA data (no shared cache writes)
+        run: python collect.py --target-date "$TARGET_DATE" --require-ready
+      - name: Verify release
+        run: python quality_gate.py --target-date "$TARGET_DATE"
+      - name: Certified SQLite store
+        run: python player_store.py --target-date "$TARGET_DATE"
+      - name: Certified player performance
+        run: python player_performance.py --certified-dir output --target-date "$TARGET_DATE"
+      - name: Validate complete private-runner public input contract
+        run: |
+          python - <<'PY'
+          from datetime import date
+          import os
+          from predictive_matchup import certified_inputs
+          rows, source, provenance = certified_inputs("output", date.fromisoformat(os.environ["TARGET_DATE"]))
+          print(f"Certified {len(rows)} NBA appearances as of {source}; all release hashes reconcile.")
+          PY
+      - name: Publish UAT certified public NBA data
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-uat-certified
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Publish UAT diagnostics if blocked
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-uat-diagnostic
+          path: output/
+          retention-days: 7
+          if-no-files-found: warn
