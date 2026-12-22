@@ -253,23 +253,33 @@ def comeback_target(cat,own_base,opponent_median):
     return {"min_additional_for_strict_win":max(0,math.floor(opponent_median-base)+1)}
 
 
-def simulate(rows,league,snapshot,source_as_of,source_status="exploratory_unverified",crosswalk=None,
-             trials=DEFAULT_TRIALS,seed=42,recent_weight=.5,now=None):
+def validate_model_settings(trials,seed,recent_weight):
     if not isinstance(trials,int) or isinstance(trials,bool) or not 100<=trials<=50000:
         raise ValueError("trials must be an integer from 100 to 50000")
     if not isinstance(seed,int) or isinstance(seed,bool):
         raise ValueError("integer seed required")
     if isinstance(recent_weight,bool) or not isinstance(recent_weight,(float,int)) or not 0<=recent_weight<=1:
         raise ValueError("recent weight must lie in [0,1]")
+
+
+def simulate(rows,league,snapshot,source_as_of,source_status="exploratory_unverified",crosswalk=None,
+             trials=DEFAULT_TRIALS,seed=42,recent_weight=.5,now=None):
+    validate_model_settings(trials,seed,recent_weight)
     try:
         checked=preflight(rows,league,snapshot,source_as_of,source_status,crosswalk,now)
     except (ValueError,TypeError,KeyError,AttributeError) as exc:
         return {"schema_version":SCHEMA_VERSION,"private":True,"ready":False,
                 "league_id":league.get("league_id"),"source_status":source_status,
                 "blockers":[{"reason":str(exc)}],"categories":[],"limitations":LIMITATIONS}
-    parts=checked.pop("parts")
-    report={"schema_version":SCHEMA_VERSION,"private":True,**checked,
-            "ready":not checked["blockers"],"limitations":LIMITATIONS,"categories":[]}
+    return simulate_checked(checked,trials,seed,recent_weight)
+
+
+def simulate_checked(checked,trials,seed,recent_weight,limitations=LIMITATIONS):
+    """Internal shared statistical kernel; callers own input validation and labeling."""
+    validate_model_settings(trials,seed,recent_weight)
+    parts=checked["parts"]
+    report={"schema_version":SCHEMA_VERSION,"private":True,**{k:v for k,v in checked.items() if k!="parts"},
+            "ready":not checked["blockers"],"limitations":limitations,"categories":[]}
     if not report["ready"]:
         return report
     cats=NETMON if report["league_id"]=="478.l.31010" else PWT
