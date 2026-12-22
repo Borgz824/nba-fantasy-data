@@ -58,3 +58,43 @@ The quality gate verifies date, freshness (12 hours by default), file hashes, ga
 **Schedule:** 05:30, 13:00, 15:30 and 20:30 Philippine time (GitHub Actions scheduling may be delayed). The additional 15:30 run is a recovery opportunity, not a guarantee. Early partial runs can exit successfully but publish diagnostics only. Historical release artifacts remain available for 30 days; diagnostic artifacts for 7 days. A valid artifact may be independently rechecked with a supplied historical date, but a stale artifact must be recollected or explicitly treated as historical.
 
 The new collector/cache/gate are local/public NBA data only. Do not commit any private Flaim/Yahoo snapshots or credentials. Phase 5.0 does not automate Flaim acquisition, future lineup starts or Yahoo transactions.
+
+## Phase 5.1: Persistent Data & Player Identity
+
+A certified Phase 5.0 release is now imported transactionally into a public NBA-only SQLite store. A successful collector workflow publishes the original CSV/manifest files plus `nba_store.sqlite3` and `store_validation.json`. The latter records the import result and exported database SHA-256. No trusted release is published if the SQLite import or export fails.
+
+- Games use ESPN game ID; appearances use the unique (game ID, ESPN athlete ID) pair. Corrections replace the affected game's rows atomically, with change digests and import metadata. Reimporting the latest capture is idempotent; older captures, conflicting timestamps and disappearance/regression of a previously final game are blocked.
+- Unknown participation is stored separately, never counted as a played game. Previously observed nonfinal fixtures omitted from a newer schedule are marked `not_in_latest_schedule`.
+- Workflow cache v3 preserves the store between runs where available. Actions caches can expire or be evicted; this is **not an indefinite durable archive**. A clean store can rebuild from a certified season snapshot, but the lost import/change history cannot be reconstructed from that snapshot. Keep independently verified database artifacts if historical audit lineage is required. Artifacts expire after 30 days.
+- The store is a current, corrected season dataset, not a point-in-time backtesting dataset; change digests do not preserve old box-score rows. Only public NBA data goes into the store or cache.
+
+Example (after extracting a fresh certified release):
+
+```bash
+python quality_gate.py --dir output --target-date 2026-12-21
+python player_store.py --dir output --target-date 2026-12-21
+python bridge.py --stats output/nba_store.sqlite3 --rosters private/rosters.json --out analysis
+```
+
+Check the date, manifest, successful store report and database hash before using an export. A local failed import leaves the previous export intact; do not use it as the new release. The analysis CLIs accept either SQLite or the original CSV; they do not independently enforce the post-game readiness gate.
+
+### Player identities and trade history
+
+Identity matching now separates **identity resolution** from **historical statistics**. An unambiguous normalized Yahoo name plus latest observed ESPN team is a provisional match; statistics then follow the resolved ESPN athlete ID across every confirmed appearance, including pre-trade games. Name-only guesses, ambiguous identities, incompatible team evidence and duplicate athlete assignments are blocked. The latest team is inferred from observed appearances, not live trade transactions; a recent trade, injury or stale roster can require review. A season-scoped Yahoo player key is distinct from an ESPN athlete ID.
+
+Keep Flaim/Yahoo rosters and any reviewed identity crosswalk in the ignored `private/` directory. To generate a review report:
+
+```bash
+python identity_review.py review --stats output/nba_store.sqlite3 --rosters private/rosters.json
+```
+
+After independently checking the Yahoo and ESPN player profiles, record an explicit mapping locally (replace the shell variables with the actual reviewed identifiers/name/evidence):
+
+```bash
+python identity_review.py confirm --stats output/nba_store.sqlite3 --yahoo-key "$YAHOO_PLAYER_KEY" --espn-id "$ESPN_ATHLETE_ID" --name "$REVIEWED_NAME" --evidence "$REVIEW_EVIDENCE"
+python bridge.py --stats output/nba_store.sqlite3 --rosters private/rosters.json --crosswalk private/identity_crosswalk.json --out analysis
+```
+
+The review command generates candidates, not verified mappings; confirmation records user-attested evidence rather than independently checking provider profiles. A reviewed mapping can handle a newly traded player before their first new-team appearance, with an explicit warning. The optional `--crosswalk` also works with the category, matchup and add/drop engines. Neither the private mapping file nor roster/analysis outputs should be committed or uploaded to the public collector. This phase does not automate Flaim acquisition, verify the crosswalk remotely, or execute Yahoo transactions.
+
+Phase 5.1 should pass offline regression tests and live collector UAT before production rollout; it depends on Phase 5.0.

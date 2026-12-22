@@ -11,6 +11,7 @@ No claims of winning probabilities. Historical rates are used only for scenarios
 import argparse,json
 from pathlib import Path
 from bridge import build,load_stats,METRICS
+from identity_engine import load_crosswalk
 from matchup_engine import NETMON,PWT,RATIOS,LOWER
 
 def calc_delta(a,b,starts_a,starts_b):
@@ -30,7 +31,7 @@ def category_delta(delta,baseline,cats):
         else:out[cat]=round((-1 if cat in LOWER else 1)*delta[cat],4)
     return out
 
-def optimize(stats,snapshot,min_games=5):
+def optimize(stats,snapshot,min_games=5,crosswalk=None):
     lid=snapshot["league_id"]
     if lid not in ("478.l.31010","478.l.33011"):raise ValueError("Unknown league")
     cats=NETMON if lid.endswith("31010") else PWT
@@ -38,7 +39,7 @@ def optimize(stats,snapshot,min_games=5):
     agents=snapshot.get("free_agents",[])
     if not roster or not agents:raise ValueError("Roster and free agents required")
     people=roster+agents
-    joined,issues=build(stats,[{"league_id":lid,"players":people}])
+    joined,issues=build(stats,[{"league_id":lid,"players":people}],crosswalk)
     indexed={str(x["yahoo_player_id"]):x for x in joined[lid] if x["yahoo_player_id"] is not None}
     validation=[]
     for p in people:
@@ -78,9 +79,9 @@ def optimize(stats,snapshot,min_games=5):
 
 def main():
     ap=argparse.ArgumentParser()
-    ap.add_argument("--stats",required=True);ap.add_argument("--snapshot",required=True);ap.add_argument("--out",required=True)
+    ap.add_argument("--stats",required=True);ap.add_argument("--snapshot",required=True);ap.add_argument("--out",required=True);ap.add_argument("--crosswalk",help="Private reviewed identity JSON (optional)")
     a=ap.parse_args()
-    result=optimize(load_stats(a.stats),json.loads(Path(a.snapshot).read_text(encoding="utf-8")))
+    result=optimize(load_stats(a.stats),json.loads(Path(a.snapshot).read_text(encoding="utf-8")),crosswalk=load_crosswalk(a.crosswalk))
     Path(a.out).write_text(json.dumps(result,indent=2),encoding="utf-8")
     print(json.dumps({"ready":result["ready"],"comparisons":len(result["comparisons"]),"blockers":result.get("blockers",[])},indent=2))
     if not result["ready"]:raise SystemExit("ADD/DROP evaluation blocked by missing verification")
