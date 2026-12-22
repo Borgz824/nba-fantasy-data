@@ -358,3 +358,52 @@ python walkforward_backtest.py --stats output/player_game_logs.csv --source-as-o
 Each confirmed appearance is tested only after a player has at least five appearances on earlier NBA Eastern dates. The engine computes all predictions on a date before adding any results on that date. It compares fixed season, last-10 and equal-blend rate heuristics in per-metric MAE, RMSE and bias; paired metrics use only observations defined for all three. Ratio predictions use estimated makes/attempts; actual zero attempts remain undefined. The test is conditional on the player actually appearing; it does not measure DNP risk, roster decisions, calendar eligibility or fantasy league outcomes. The old/corrected source cannot certify knowledge timing. Do not tune the model on this sample then present the same errors as independent holdout evidence.
 
 Phase 5.5 depends on Phase 5.0–5.4 and requires live UAT before production use. Prospective archives and evaluation reports stay private; no collector workflow is changed to publish them.
+
+## Phase 5.6 — Integrated private pre-game and post-game analysis
+
+This is the local end-to-end runner for Phases 5.0–5.5. It ties the existing public collector, SQLite store and player-performance release to the private matchup, streaming and accuracy engines without exposing Flaim/Yahoo data to GitHub. The GitHub collector is unchanged; **this does not automatically fetch private snapshots or execute fantasy moves.**
+
+### Prepare a private run
+
+1. Obtain the eight-file certified public artifact from the successful Phase 5.2+ collector. A partial/stale artifact cannot be used. Identify its exact completed target NBA Eastern date from `coverage.json` (not the future game's date, not necessarily today's Manila date).
+2. Refresh the actual provider data using Flaim, verify both teams' current totals and actual capture time, and prepare the existing Phase 5.3 matchup and combined-roster schemas. Follow the Phase 5.3 attestation checklist; do not mark any unverified flag true. Refresh a private identity crosswalk when needed. The adapter alone cannot verify remaining eligible starts, injuries or lineup rules.
+3. Copy `daily_analysis.example.json` to `private/run.json`, and edit it locally for either or both leagues. Input paths are relative to the config's directory. Paths must resolve under a directory named `private`, outside the certified release and public cache/output directories. Never commit the actual config, rosters, market snapshots, forecasts, final results, or report. The example contains only identifiers and placeholder filenames; it is not a ready-to-run snapshot.
+4. Optional fields on a league entry: `crosswalk` (Phase 5.1 identity file); `optimizer` (Phase 5.4 verified market/calendar file); `optimizer_trials` (default 2000), `max_moves` (default 1, at most 2), `max_scenarios` (default 100); `ledger` (local Phase 5.5 SQLite path). Without a verified optimizer input the runner holds, rather than inventing a transaction recommendation.
+
+### Run
+
+```bash
+python daily_analysis.py --mode pre-game --certified-dir output --target-date 2026-12-21 --config private/run.json --out private/pre_game.json --markdown private/pre_game.md
+python daily_analysis.py --mode post-game --certified-dir output --target-date 2026-12-21 --config private/run.json --out private/post_game.json --markdown private/post_game.md
+```
+
+Both modes freeze and validate the exact public artifact and private snapshot bytes, calculate current category score, attach phase-5.2 profiles (season, last-5/last-10, recent form and category impact), show NBA box scores for the target Eastern slate for both **currently** rostered teams, project remaining eligible starts for nonfinal matchups, and optionally screen a verified free-agent calendar. The readable Markdown digest summarizes category leads, projected medians, conditional win frequencies, comeback categories, observed player lines, stage blockers, review-only streaming plan and accuracy sample status. JSON retains full player profiles, scenario diagnostics, simulation intervals and provenance. No confirmed slate appearance is not a zero-stat line or proof of absence/injury; current roster slate boxes do not establish historical lineup ownership or fantasy-counted production. Ratio values are calculated from aggregate makes/attempts rather than averaged percentages.
+
+Pre-game mode uses the latest certified completed slate as the baseline for future counted starts. Post-game mode reports the newly certified completed slate and updated current category position; nonfinal weekly matchups can still have projections. A final matchup never receives a prospective simulation or streaming plan. Verified final category leaders may differ from exact-ratio arithmetic; the report preserves this distinction.
+
+### Optional prospective record and final result
+
+- To archive a fresh, eligible nonfinal forecast, set `archive_forecast: true`, specify `ledger`, `matchup_end_utc` (actual verified future end) and `end_verified: true`. The Phase 5.5 archive recomputes against the same frozen inputs/model settings and checks actual issuance time. Leave false for a read-only run. The forecast's full private evidence is stored only in the ledger.
+- In post-game mode, use the final version of the matchup snapshot described in Phase 5.5, including all official category leaders and `validation.final_results_verified`. Set `final_confirmed: true` only after independent provider verification. To record the outcome against prior prospective predictions, also set `record_final: true`, `archive_forecast: false` and specify the existing ledger. For a verified correction, provide the exact previous outcome ID in `supersedes`.
+- Accuracy evaluation is read-only when a ledger exists. It reports groups for the current league only. It does not invent accuracy for matches that were never prospectively recorded.
+
+### Fail-closed behavior and operator runbook
+
+- `READY`: all requested stages validated; optional stages may be NOT_REQUESTED or SKIPPED. A HOLD is a valid decision, not a guarantee of optimality.
+- `PARTIAL`: at least one usable league/scoreboard, but a requested stage or another league is blocked or has unresolved identity warnings. Review the JSON/Markdown blockers. A verified current score can remain visible when projection or optimizer validation fails.
+- `BLOCKED`: certified NBA data or all league scoreboards could not be validated. No projection from the failed data. Once configuration/output paths validate, a failed source refresh replaces the earlier report with explicit BLOCKED status.
+- Exit code 0 indicates READY; exit code 2 indicates non-ready or invalid config. File paths/configuration are validated before output writes, so a malformed configuration may leave an older report untouched; inspect exit status and report timestamp. Outputs are separate private files and are individually atomically replaced, not a multi-file transaction.
+- All freshness checks use UTC capture times and the run start time; archive issuance independently rechecks expiry. The runtime does **not** manufacture a provider capture or change verification flags. Identity resolution, schedule/eligibility, current-score integrity and market constraints retain the earlier engines' limits.
+- For scheduled local use, first validate a full real run; then invoke the command from Windows Task Scheduler or cron only **after** the public collector release and locally refreshed verified provider snapshots are available. Confirm correct date, file access, exit code, and report timestamp on each run. Do not schedule blind archives, set verification flags programmatically without evidence, or enable a public CI job using private data. No schedule is installed by this PR.
+
+### Live UAT checklist (before production merge)
+
+- [ ] Confirm a successful live collector run and inspect the certified eight-file artifact, source hashes, target date and fresh completed NBA slate.
+- [ ] Export current real NetMon and PWT snapshots privately; reconcile all 9 and 13 fantasy categories against provider totals, ratios and exact matchup week/team IDs.
+- [ ] Verify both current rosters, review each uncertain identity/availability flag, and compare NBA slate lines to official final box scores. Separately compare counted fantasy starts against the provider lineup.
+- [ ] Verify real future eligible counted starts and calendar constraints; run both modes and review conditional forecasts, blockers and any review-only streaming scenarios.
+- [ ] Archive one eligible prospective forecast before matchup end; after closure verify final results and append the outcome. Reconcile the accuracy ledger and verify repeated runs are idempotent.
+- [ ] Exercise stale data, incomplete flags and absent optional inputs. Confirm HOLD/blocked behavior, independent league statuses and no public private-data output; check local permissions and secure storage.
+- [ ] Review and merge stacked phases in dependency order, then validate one live production collector release. Activate local scheduling only after live UAT passes.
+
+Unit tests use synthetic provider/collector fixtures with real certification, SQLite imports, file hashes, both scoring configurations, streaming validation and forecast/outcome archiving. These tests do not replace the above live user acceptance tests. No pipeline or production configuration is merged by the Phase 5.6 implementation itself.
