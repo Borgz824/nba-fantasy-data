@@ -8,3 +8,8 @@ matchups.json
 snapshot.json
 private/
 .env
+*.sqlite3
+*.sqlite
+*.db
+*crosswalk*.json
+*identity_review*.json

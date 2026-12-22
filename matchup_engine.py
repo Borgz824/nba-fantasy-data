@@ -3,6 +3,7 @@
 import argparse,csv,json
 from pathlib import Path
 from bridge import build,load_stats,METRICS
+from identity_engine import load_crosswalk
 
 NETMON=("fg_pct","ft_pct","3pm","pts","reb","ast","stl","blk","to")
 PWT=("fg_pct","ftm","ft_pct","3pm","three_pct","pts","oreb","dreb","reb","ast","stl","blk","to")
@@ -37,13 +38,13 @@ def forecast(base,players,remaining,min_games=5):
         for metric in METRICS:result[metric]=result.get(metric,0)+p[metric+"_total"]/p["games"]*count
     return result,missing
 
-def project(stats,league,snapshot,min_games=5):
+def project(stats,league,snapshot,min_games=5,crosswalk=None):
     lid=league["league_id"]
     if lid not in ("478.l.31010","478.l.33011"):raise ValueError("Unsupported league")
     cats=NETMON if lid.endswith("31010") else PWT
     if not snapshot.get("validation",{}).get("current_totals_complete",False):
         raise ValueError("Yahoo current totals not validated; run Flaim adapter first")
-    joined,issues=build(stats,[league])
+    joined,issues=build(stats,[league],crosswalk)
     indexed={p["yahoo_player_id"]:p for p in joined[lid]}
     def side(side_name):
         s=snapshot[side_name]
@@ -65,7 +66,7 @@ def project(stats,league,snapshot,min_games=5):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--stats",required=True);ap.add_argument("--rosters",required=True)
-    ap.add_argument("--matchups",required=True);ap.add_argument("--out",default="analysis")
+    ap.add_argument("--matchups",required=True);ap.add_argument("--out",default="analysis");ap.add_argument("--crosswalk",help="Private reviewed identity JSON (optional)")
     args=ap.parse_args()
     stats=load_stats(args.stats)
     leagues={l["league_id"]:l for l in json.loads(Path(args.rosters).read_text())["leagues"]}
@@ -74,7 +75,7 @@ def main():
     results=[]
     for scenario in scenarios:
         lid=scenario["league_id"]
-        results.append(project(stats,leagues[lid],scenario))
+        results.append(project(stats,leagues[lid],scenario,crosswalk=load_crosswalk(args.crosswalk)))
     (dest/"matchup_scenarios.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
     print(json.dumps({"leagues":len(results),"complete":sum(x["complete"] for x in results)},indent=2))
     if not all(x["complete"] for x in results):raise SystemExit("Projection blocked: see matchup_scenarios.json")
