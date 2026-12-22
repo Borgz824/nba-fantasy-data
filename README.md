@@ -407,3 +407,75 @@ Pre-game mode uses the latest certified completed slate as the baseline for futu
 - [ ] Review and merge stacked phases in dependency order, then validate one live production collector release. Activate local scheduling only after live UAT passes.
 
 Unit tests use synthetic provider/collector fixtures with real certification, SQLite imports, file hashes, both scoring configurations, streaming validation and forecast/outcome archiving. These tests do not replace the above live user acceptance tests. No pipeline or production configuration is merged by the Phase 5.6 implementation itself.
+
+## Phase 6.2: Automatic conditional-start forecasting (staged shadow UAT)
+
+`conditional_forecast.py` eliminates the hand-entered future-start CSV for the
+**conditional** forecasting route. It accepts fresh, authorized Flaim
+matchup/rules/current-roster responses for both teams and a dated NBA schedule,
+reconciles player IDs with the certified performance release, calculates
+position-compatible daily lineup estimates, and estimates category and matchup
+outcomes. This is read-only: neither the roster nor actual Yahoo lineup is
+changed. Verified starts and the existing Phase 5.5 verified accuracy ledger
+are deliberately separate and unchanged.
+
+### Private inputs and run
+
+An authorized caller (e.g. a session using the Flaim connector) retrieves
+the provider responses and schedule and writes a **private** capture JSON.
+No users need to look up and key in individual future starts. The input
+schema (see the synthetic fixture in `test_conditional_forecast.py`) contains:
+
+- `conditional_schema_version: 1`.
+- `schedule`: `generated_at` (UTC), inclusive `date_from` and `date_to`
+  (NBA Eastern dates), and `games` containing event ID, scheduled UTC tipoff,
+  status, home and away team codes. Schedule coverage must span the date
+  after the certified slate to the assumed Sunday ET matchup end.
+- `leagues`: one or both configured leagues; `league_id`, our `team_id`,
+  and `matchup`, `rules`, `ours_roster`, `opponent_roster` envelopes
+  each containing `captured_at_utc` and original `payload`.
+- Optional `injury_report`: official source URL, `reported_at_utc` and
+  date/team/player/status entries from the available report. An absent entry
+  is **not** proof a player is available.
+
+Keep captures and archive destinations owner-only and outside the certified
+public release. Do not commit them. Run a fresh capture before the next
+scheduled NBA tipoff (the certified baseline must precede all modeled games).
+
+```bash
+python conditional_forecast.py forecast --certified-dir output \
+  --target-date YYYY-MM-DD --input private/conditional_capture.json \
+  --archive-dir private/shadow --trials 5000
+```
+
+Each ready league receives the primary estimated starts and four sensitivity
+scenarios. Matching maximizes slot-compatible scheduled player starts, ranks
+players by observed recent minutes then stable ID, conservatively omits
+injury-slot and status-tagged players, and caps the primary estimate by
+provider-reported remaining games. This cap is a heuristic, not a verified
+league cap. Uncapped and reduced-volume scenarios quantify sensitivity, not
+confidence bounds. Freshness, team identity, category score and sample gates
+fail closed; one blocked league does not invalidate a ready league. The
+schedule response's completeness is trusted, not independently certified.
+The Sunday matchup end is assumed, not confirmed, and current rosters and
+eligibility may change. Simulations are not calibrated win probabilities.
+
+The hash-addressed private archive freezes the input, certified public
+release, model code and receipt; repeated identical evidence/settings are
+idempotent. A receipt is not a trusted external timestamp. Once the original
+matchup is officially final, use the same league/week final provider capture
+(`captured_at_utc`, `payload`) and evaluate against that prospective archive:
+
+```bash
+python conditional_forecast.py evaluate --archive private/shadow/ARCHIVE_ID \
+  --final private/final_provider.json --out private/shadow_evaluation.json
+```
+
+The evaluation validates final status, identities and category leaders and
+records shadow Brier and outcome metrics separately from verified-start
+accuracy. This is an assisted capture workflow; the repository has no
+standalone Flaim authorization or autonomous private scheduler. Private
+capture and evaluation can be orchestrated by an authorized connector
+session without manual lineup spreadsheets. Until a prospective actual
+final result is evaluated, predictions and streaming decisions remain staged,
+not production-certified. No fantasy transactions are automated.
