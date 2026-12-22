@@ -694,8 +694,11 @@ Include the emitted line verbatim in that scheduled result. It binds the
 candidate SHA, two-league READY_SHADOW report and archive ID. For the audit,
 retrieve that exact daily report and actual task run record: completed,
 matching result/run IDs, no failure/truncation/action-required, scheduled
-at the configured 22:00 Asia/Manila occurrence on or after the first due
-date, report issued during that run, and matching marker. The checker
+at the approved daily Asia/Manila occurrence on or after the first due
+date, report issued during that run, and matching marker. The saved daily
+DTSTART and recurrence must match the approved first-due anchor. Separate
+pre-game/exception checks and inline or conditional retry reports cannot
+clear the primary scheduled-execution gate. The checker
 does not independently authenticate connector snapshots or certify that
 a run was unattended; the authorized caller must not submit manual runs
 as scheduled evidence. An absent receipt is blocked, not assumed success.
@@ -703,7 +706,7 @@ as scheduled evidence. An absent receipt is blocked, not assumed success.
 ```bash
 python release_readiness.py audit --manifest private/inventory.json \
   --observations private/observations.json --commit EXACT_STAGED_SHA \
-  --task-id SAVED_TASK_ID --first-due 2026-12-23T22:00:00+08:00 \
+  --task-id SAVED_TASK_ID --first-due 2026-12-23T14:00:00+08:00 \
   --scheduled-report private/run_TIMESTAMP.json \
   --finals private/final_captures.json \
   --prior-evaluation private/prior_accuracy.json \
@@ -725,3 +728,28 @@ legal transactions, separate production approval, and any missing data
 remain separate blocked gates. Collector/store/performance remain the
 approved production stages; all forecasting and optimizer changes remain
 staged pending explicit review.
+
+
+## Phase 6.6: Fantasy GM operating cadence
+
+The daily primary post-game job is scheduled at 14:00 Asia/Manila, after
+the 13:00 collector opportunity. Only analyze a completed Eastern NBA slate
+covered by a freshly certified release. If the collector fails or a game is
+still in progress, preserve supported provider scoreboard facts, block forecasts
+and perform a conditional recovery check after the 15:30 collector opportunity
+(around 16:30 Manila), without counting it as the primary scheduled run.
+
+A separate schedule-aware pre-game and exception monitor may check hourly.
+Resolve actual NBA tipoffs in Manila time (including early weekend and holiday
+games), target a single pre-game report about 60–90 minutes before the slate's
+first tip where possible, and issue only material, new availability changes
+affecting our rosters or previously reviewed opportunities. Hourly polling is
+best effort; never guarantee exact pre-tip delivery or immediate scratch alerts.
+Check relevant tipoffs and current provider eligibility, never infer legal
+starts or transaction permissions. If no certified current release is available,
+provide only supported lineup/scoreboard/status information and explicit unknowns.
+Do not backfill a prospective prediction after tip-off or treat a retry as a new
+independent matchup. Keep private state and evidence in the user's Library;
+suppress duplicate alerts and reports. No automatic acquisitions, drops, or
+lineup moves, no changes to production data publication, and no automatic
+promotion. The existing official final and statistical review gates still apply.

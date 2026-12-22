@@ -25,6 +25,7 @@ LIMITS = [
     "CI and automation snapshots must come from authorized connectors for the exact queried commit/task; local JSON is not signed attestation.",
     "Recovery proves only the expected inventory supplied by the authorized Library lookup, not that an unknown earlier receipt never existed.",
     "One observed successful scheduled execution is an operational review gate, not a reliability guarantee.",
+    "Schedule validation uses the approved daily first-due timestamp and matching saved recurrence; pre-game/exception polling and manual retries never clear the primary daily gate.",
     "One evaluated prospective final per league is an end-to-end evaluation gate; 30 distinct finals and positive paired Brier skill per league/model are a separate statistical review gate.",
     "No production promotion, model fitting, legally verified future starts, transaction validation, merge or roster mutation is implemented.",
 ]
@@ -109,13 +110,24 @@ def schedule_gate(observation, report, root, candidate, task_id, first_due, now)
     try:
         if observation["id"] != task_id or observation["is_enabled"] is not True or observation["schedule_status"] != "active":
             raise ValueError("wrong or inactive task")
+        anchor = timestamp(first_due).astimezone(MANILA)
+        if anchor.second or anchor.microsecond:
+            raise ValueError("daily first-due anchor must be a whole minute")
+        expected_schedule = [
+            "BEGIN:VEVENT", "DTSTART;TZID=Asia/Manila:"+anchor.strftime("%Y%m%dT%H%M%S"),
+            "RRULE:FREQ=DAILY", "END:VEVENT",
+        ]
+        if (observation["default_timezone"] != "Asia/Manila"
+                or observation["timing_mode"] not in ("exact_schedule", "flexible_schedule")
+                or observation["schedule"].strip().splitlines() != expected_schedule):
+            raise ValueError("observed daily schedule does not match approved first-due anchor")
         d = observation["run_details"];r = d["last_run"];z = d["latest_result"]
         if (r["recorded_status"] != "completed" or z["run_id"] != r["id"] or z["is_failure_message"] is not False
                 or z["requires_user_action"] is not False or z["content_truncated"] is not False):
             raise ValueError("no complete matching scheduled result")
         due = timestamp(r["scheduled_for"]);start = timestamp(r["started_at"]);end = timestamp(r["completed_at"])
         local = due.astimezone(MANILA)
-        if (due < timestamp(first_due) or (local.hour,local.minute) != (22,0)
+        if (due < anchor or (local.hour,local.minute,local.second,local.microsecond) != (anchor.hour,anchor.minute,0,0)
                 or not due <= start <= end <= now or timestamp(z["scheduled_for"]) != due
                 or not start <= timestamp(z["created_at"]) <= now):
             raise ValueError("not observed at configured schedule")
