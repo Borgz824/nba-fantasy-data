@@ -653,3 +653,75 @@ the output privately. Actual final outcomes, unattended execution, formal
 model performance and verified legal move constraints remain independent
 gates. No simulated gain can unlock a transaction or change the verified
 optimizer's existing requirements.
+
+## Phase 6.5: Release readiness and recovery drill
+
+The release checker is read-only, runs in a separate private temporary
+directory, and always returns `promotion=KEEP_STAGED` and
+`production_approved=false`. It does not merge, deploy, fit a model, enable
+verified forecasts, or authorize moves. A failed operational audit does
+not stop supported scoreboard/post-game reporting.
+
+Build an expected private receipt inventory from an authorized Library
+listing and prior saved receipt IDs. Include the original Week 9 ZIP
+(the archive ID is inside its receipt), plus every relevant subsequent
+ZIP. Obtain the actual bytes from Library and compare retained hashes
+where available. The manifest is
+`{"receipts":[{"archive_id":"<64 hex>","zip_path":"private/...zip","zip_sha256":"<64 hex>"}]}`.
+The audit restores each ZIP in isolation, checks its expected ID and every
+evidence hash, and refuses to clear recovery if any expected file is missing,
+wrong, duplicated, or corrupt. Unknown missing historical archives cannot be
+proven absent: the earliest primary remains provisional if inventory is incomplete.
+
+Collect actual connector observations directly, never manufacture a passing
+run record. The private observations JSON is
+`{"ci":{"repository":"Borgz824/nba-fantasy-data","queried_commit":"<exact SHA>","event":"pull_request","workflow_runs":[...]}, "automation":{...}}`.
+Use the actual GitHub exact-commit workflow runs array and the actual saved
+Daily NBA Fantasy Analysis task object including run_details. Local JSON is
+caller-attested evidence, not a signed platform attestation. GitHub CI requires
+the latest matching Validate Fantasy Data run to have succeeded.
+
+For a genuinely scheduled successful run, save the full private daily report
+in Library and recover the new receipt from Library before generating this
+marker (do not emit it for inline/manual UAT or a partial run):
+
+```bash
+python release_readiness.py marker --report private/run_TIMESTAMP.json \
+  --archive private/restored/ARCHIVE_ID --commit EXACT_STAGED_SHA
+```
+
+Include the emitted line verbatim in that scheduled result. It binds the
+candidate SHA, two-league READY_SHADOW report and archive ID. For the audit,
+retrieve that exact daily report and actual task run record: completed,
+matching result/run IDs, no failure/truncation/action-required, scheduled
+at the configured 22:00 Asia/Manila occurrence on or after the first due
+date, report issued during that run, and matching marker. The checker
+does not independently authenticate connector snapshots or certify that
+a run was unattended; the authorized caller must not submit manual runs
+as scheduled evidence. An absent receipt is blocked, not assumed success.
+
+```bash
+python release_readiness.py audit --manifest private/inventory.json \
+  --observations private/observations.json --commit EXACT_STAGED_SHA \
+  --task-id SAVED_TASK_ID --first-due 2026-12-23T22:00:00+08:00 \
+  --scheduled-report private/run_TIMESTAMP.json \
+  --finals private/final_captures.json \
+  --prior-evaluation private/prior_accuracy.json \
+  --out private/readiness_TIMESTAMP.json
+```
+
+The scheduled-report, finals, and prior-evaluation arguments are optional
+when these have not yet been observed. Exit 2 is expected while gates
+remain blocked; read the private output rather than treating it as a crash.
+The operational review requires exact-candidate passing CI, complete
+private recovery, at least one matching real scheduled execution, and an
+independently captured official prospective final in each league. Statistical
+review separately requires 30 distinct evaluated outcomes per latest
+available league/model fingerprint with positive paired Brier skill, no
+conflicts, and a complete supplied archive inventory. This is a conservative
+review threshold, not proof of calibration; weeks within a league may be
+correlated. No production decision is automatic. Future counted starts,
+legal transactions, separate production approval, and any missing data
+remain separate blocked gates. Collector/store/performance remain the
+approved production stages; all forecasting and optimizer changes remain
+staged pending explicit review.
