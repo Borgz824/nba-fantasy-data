@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+output/
+collector-cache/
+analysis/
+rosters.json
+matchups.json
+snapshot.json
+private/
+.env

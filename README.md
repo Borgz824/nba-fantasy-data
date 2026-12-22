@@ -4,7 +4,7 @@ Free ESPN NBA scoreboard and box-score collector for 2026–27. Runs on GitHub A
 
 Outputs are uploaded as workflow artifacts: `player_game_logs.csv`, `games.csv`, `coverage.json`. The collector fails if any completed game's box score cannot be parsed, rather than publishing a misleading complete dataset.
 
-Run manually: Actions → NBA ESPN Collector → Run workflow. Scheduled times are 05:30, 13:00 and 20:30 Philippine time (21:30, 05:00 and 12:30 UTC respectively). Schedules may be delayed.
+Run manually: Actions → NBA ESPN Collector → Run workflow. Scheduled times are 05:30, 13:00, 15:30 and 20:30 Philippine time (21:30, 05:00, 07:30 and 12:30 UTC respectively). Schedules may be delayed.
 
 ESPN endpoints are unofficial. Validate coverage before using these records for fantasy decisions. Yahoo league information is collected separately through Flaim.
 
@@ -23,3 +23,38 @@ Run `python bridge.py --stats output/player_game_logs.csv --rosters rosters.json
 Review `analysis/bridge_validation.json`. Player matching is deliberately conservative: exact normalized name plus current team, with a single ESPN athlete ID. Players without a game this season, injured players, team changes, and spelling discrepancies can be unmatched. **Do not assume Yahoo player IDs equal ESPN athlete IDs.**
 
 For now, workflow artifacts expire after 30 days and aren't directly readable by Flaim. To automate the bridge fully, an authorized integration must retrieve a fresh Flaim roster snapshot and the current GitHub artifact on each run. Do not put private league roster snapshots into a public repository without consent.
+
+## Phase 5.0: Smart Collector & Data Quality Gate
+
+The collector now distinguishes historical data integrity from the readiness of a complete **NBA game day in America/New_York**. Scheduled runs normally select the latest slate that has started; an explicit NBA date can be supplied for historical verification.
+
+| Status | Meaning | Published artifact |
+| --- | --- | --- |
+| `READY` | Every final game found in the scan is validated; all non-postponed/non-canceled games in the selected slate are final and validated | `nba-season-data-<run>` |
+| `PARTIAL_SLATE` | Slate has unfinished games | `nba-diagnostic-<run>` |
+| `NO_SLATE` | No final or pending game on the requested slate | Diagnostic only |
+| `STALE` | Auto-selected slate is more than three NBA calendar days old | Diagnostic only |
+| `FAILED` | Schedule, identity, box-score or integrity validation failed | Diagnostic only; collector exits nonzero |
+
+A successful scheduled workflow is not itself proof of a ready post-game artifact. In manifest schema v2, `complete` is a conservative compatibility alias for `post_game_ready`; `history_integrity_complete` separately tracks historical coverage. Confirm `target_nba_date` before use.
+
+```bash
+# Latest started NBA slate
+python collect.py
+# Force a historical refresh and fail if the requested slate is not ready
+python collect.py --target-date 2026-12-21 --force-refresh --require-ready
+# Verify a downloaded, extracted release for the intended NBA date
+python quality_gate.py --dir output --target-date 2026-12-21
+# Entire offline regression suite
+python -m unittest discover -v
+```
+
+The quality gate verifies date, freshness (12 hours by default), file hashes, game coverage and row counts. It rejects legacy artifacts and diagnostics. Use it before post-game analysis; the legacy analysis scripts can still consume explicitly chosen partial data for exploratory/pre-game work, but they do not automatically run this gate.
+
+**Incremental collection:** The season's scoreboards are rescanned, while previously validated box scores are restored from the GitHub Actions cache. Games in the last seven NBA calendar days are refreshed after twelve hours to capture corrections. A changed scoreboard score, corrupted cache entry or incompatible game timestamp triggers an immediate re-download. Cache misses rebuild from the source; corrections older than seven days require a manual force refresh. An unsuccessful required refresh will block a post-game release, even if an older copy exists. Each published data ZIP retains the original CSV filenames, with additional coverage metadata and `unverified_participation.csv`; the public cache contains only NBA box scores.
+
+**Validation:** player identities, both teams, made/attempted counts, rebound arithmetic, player points and team point totals against the ESPN scoreboard are checked. Explicit DNP/DND entries are excluded; unexplained missing player statistics block release. A zero-counting-stat line with an explicit dash minutes placeholder is preserved in `unverified_participation.csv`, not treated as a played game or added to per-game averages. A missing-minutes entry with nonzero production blocks release. A source omission of a scoreless player may not be detectable by point-total reconciliation alone. Canceled or postponed fixtures are identified separately. No claim of completeness is made for games omitted by the upstream schedule before they were ever observed; the ESPN endpoint is unofficial.
+
+**Schedule:** 05:30, 13:00, 15:30 and 20:30 Philippine time (GitHub Actions scheduling may be delayed). The additional 15:30 run is a recovery opportunity, not a guarantee. Early partial runs can exit successfully but publish diagnostics only. Historical release artifacts remain available for 30 days; diagnostic artifacts for 7 days. A valid artifact may be independently rechecked with a supplied historical date, but a stale artifact must be recollected or explicitly treated as historical.
+
+The new collector/cache/gate are local/public NBA data only. Do not commit any private Flaim/Yahoo snapshots or credentials. Phase 5.0 does not automate Flaim acquisition, future lineup starts or Yahoo transactions.
