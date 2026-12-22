@@ -15,6 +15,7 @@ from prediction_accuracy import canonical, digest, private_path, MIN_REVIEW_MATC
 from scheduled_analysis import ERRORS, HEX, index_archives, new_output, restore
 from shadow_accuracy import accuracy, signature
 from identity_review import write_private
+from postgame_trigger import verify_bound
 
 REPO = "Borgz824/nba-fantasy-data"
 CI_NAME = "Validate Fantasy Data"
@@ -25,7 +26,7 @@ LIMITS = [
     "CI and automation snapshots must come from authorized connectors for the exact queried commit/task; local JSON is not signed attestation.",
     "Recovery proves only the expected inventory supplied by the authorized Library lookup, not that an unknown earlier receipt never existed.",
     "One observed successful scheduled execution is an operational review gate, not a reliability guarantee.",
-    "Schedule validation uses the approved daily first-due timestamp and matching saved recurrence; pre-game/exception polling and manual retries never clear the primary daily gate.",
+    "Schedule validation uses the approved hourly condition-watch anchor, matching completed result, and revalidated completed-slate authorization; quiet polls, pre-game checks and manual runs never clear the primary gate.",
     "One evaluated prospective final per league is an end-to-end evaluation gate; 30 distinct finals and positive paired Brier skill per league/model are a separate statistical review gate.",
     "No production promotion, model fitting, legally verified future starts, transaction validation, merge or roster mutation is implemented.",
 ]
@@ -79,7 +80,7 @@ def ci_gate(e, candidate):
         return gate(False, "no matching exact-candidate CI observation")
 
 
-def schedule_marker(report, receipt, candidate):
+def schedule_marker(report, receipt, candidate, archive_path):
     """Bind a full two-league READY_SHADOW report to its recovered forecast receipt."""
     if not COMMIT.fullmatch(candidate) or report["private"] is not True or report["basis"] != "scheduled_shadow":
         raise ValueError("invalid report or commit")
@@ -102,6 +103,7 @@ def schedule_marker(report, receipt, candidate):
         if (l["scoreboard"]["status"] != "READY" or l["post_game"]["status"] != "READY"
                 or l["pre_game"] != by_lid[l["league_id"]]):
             raise ValueError("daily report incomplete or does not match archived forecast")
+    verify_bound(report, Path(archive_path)/"public")
     return " ".join((MARKER, candidate, receipt["archive_id"], digest(canonical(report))))
 
 
@@ -112,22 +114,27 @@ def schedule_gate(observation, report, root, candidate, task_id, first_due, now)
             raise ValueError("wrong or inactive task")
         anchor = timestamp(first_due).astimezone(MANILA)
         if anchor.second or anchor.microsecond:
-            raise ValueError("daily first-due anchor must be a whole minute")
+            raise ValueError("condition-watch anchor must be a whole minute")
         expected_schedule = [
             "BEGIN:VEVENT", "DTSTART;TZID=Asia/Manila:"+anchor.strftime("%Y%m%dT%H%M%S"),
-            "RRULE:FREQ=DAILY", "END:VEVENT",
+            "RRULE:FREQ=HOURLY", "END:VEVENT",
         ]
         if (observation["default_timezone"] != "Asia/Manila"
-                or observation["timing_mode"] not in ("exact_schedule", "flexible_schedule")
+                or observation["timing_mode"] != "condition_watch"
                 or observation["schedule"].strip().splitlines() != expected_schedule):
-            raise ValueError("observed daily schedule does not match approved first-due anchor")
-        d = observation["run_details"];r = d["last_run"];z = d["latest_result"]
+            raise ValueError("observed condition-watch schedule does not match approved first-due anchor")
+        d = observation["run_details"];z = d["latest_result"];r = d["last_run"]
+        # Later quiet polls are not successes, but a matched earlier completed
+        # report can still be reviewed if the connector returns its actual record.
+        if r is None or r["id"] != z["run_id"]:
+            matches=[x for x in d.get("run_history",{}).get("runs",[]) if x["id"]==z["run_id"]]
+            if len(matches)!=1:raise ValueError("no matching actual historical run")
+            r=matches[0]
         if (r["recorded_status"] != "completed" or z["run_id"] != r["id"] or z["is_failure_message"] is not False
                 or z["requires_user_action"] is not False or z["content_truncated"] is not False):
             raise ValueError("no complete matching scheduled result")
         due = timestamp(r["scheduled_for"]);start = timestamp(r["started_at"]);end = timestamp(r["completed_at"])
-        local = due.astimezone(MANILA)
-        if (due < anchor or (local.hour,local.minute,local.second,local.microsecond) != (anchor.hour,anchor.minute,0,0)
+        if (due < anchor or (due-anchor).total_seconds()%3600!=0
                 or not due <= start <= end <= now or timestamp(z["scheduled_for"]) != due
                 or not start <= timestamp(z["created_at"]) <= now):
             raise ValueError("not observed at configured schedule")
@@ -136,7 +143,7 @@ def schedule_gate(observation, report, root, candidate, task_id, first_due, now)
         aid=report["forecast_archive"]["archive_id"]
         if not HEX.fullmatch(aid):raise ValueError("invalid scheduled archive ID")
         rec=read_archive(root/aid)
-        marker=schedule_marker(report,rec,candidate)
+        marker=schedule_marker(report,rec,candidate,root/aid)
         if marker not in z["content_text"].replace("`","").splitlines():
             raise ValueError("scheduled result lacks exact archived report marker")
         return gate(True, "matching completed scheduled result and archived two-league report observed", run_id=r["id"])
@@ -200,7 +207,7 @@ def main():
     v=p.parse_args()
     try:
         if v.command=="marker":
-            print(schedule_marker(json.loads(private_path(v.report).read_text()),read_archive(v.archive),v.commit));return 0
+            print(schedule_marker(json.loads(private_path(v.report).read_text()),read_archive(v.archive),v.commit,private_path(v.archive)));return 0
         inp=[private_path(x) for x in (v.manifest,v.observations,v.scheduled_report,v.finals,*v.prior_evaluation) if x]
         dest=new_output(v.out,inp);dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         read=lambda x:json.loads(private_path(x).read_text()) if x else {}
