@@ -287,3 +287,74 @@ python streaming_optimizer.py --certified-dir output --target-date 2026-12-21 --
 ```
 
 For explicitly exploratory historical software/scenario checks, replace `--certified-dir output --target-date ...` with `--stats output/player_game_logs.csv --source-as-of "$ACTUAL_STATS_CAPTURE_UTC"`. Such output is labeled `exploratory_unverified`; it is not a current Yahoo recommendation or a point-in-time backtest. No private market snapshot, player lineup, or prediction is ever uploaded by collector Actions. A blocked input generates a private blocker report where possible, exits nonzero and cannot be interpreted as a new actionable plan. The legacy Phase 4 add/drop evaluator remains unchanged. Phase 5.4 requires Phase 5.0–5.3 and live UAT before production rollout.
+
+## Phase 5.5: Prediction Accuracy & Backtesting
+
+Two independent evidence paths are intentionally separated:
+
+1. **Prospective**: `prediction_accuracy.py` generates and freezes a fresh certified Phase 5.3 prediction before a verified future matchup end, then attaches later final Yahoo/Flaim outcomes. It never imports old/exploratory prediction files as prospective.
+2. **Retrospective exploratory**: `walkforward_backtest.py` measures next-appearance historical player-rate errors using prior NBA calendar dates only. Corrected box scores may not reflect what was available at that time; it is not point-in-time historical fantasy lineup or matchup validation.
+
+### Private prospective archive
+
+Create the forecast while both teams still have a verified nonfinal matchup and at least one counted future appearance. Supply the actual provider matchup end time, verified against the league schedule, **not** a guessed time. All private inputs and the ledger must be beneath a `private/` directory, outside public release/cache directories. Only fresh Phase 5.2 certified releases are accepted; use the existing Phase 5.3 roster/matchup input schema and flags.
+
+```bash
+python prediction_accuracy.py forecast --ledger private/accuracy.sqlite3 --certified-dir output --target-date 2026-12-21 --rosters private/rosters.json --matchup private/matchup.json --matchup-end-utc "$VERIFIED_MATCHUP_END_UTC" --end-verified
+# Optional: --crosswalk private/identity_crosswalk.json --trials 5000 --seed 42 --recent-weight 0.5
+```
+
+This runs a new simulation, verifies a frozen copy of the certified release, and saves the full forecast, exact original public release files, private input files and Python model source bytes/hashes, Python version, model config, matchup capture timestamp and runtime archive timestamp in a private SQLite ledger. Blobs are compressed and content-addressed/deduplicated; records and blobs are append-only through the API, SHA-256 verified, and owner-only file permissions are checked on POSIX. Duplicate identical captures for the same model are idempotent while eligible; conflicting captures or forecast attempts after the end/final result are blocked. Multiple captures across the week retain separate records. No GitHub Actions upload or private data in public artifacts. Protect and securely back up the local ledger; only the content hashes and local timestamps are checked, **not a third-party trusted timestamp, tamper-proof journal, or independent proof that provider data was unknown/available then**. File permissions are not encryption. On non-POSIX systems use appropriate local access controls.
+
+The archive can export frozen evidence into a **new** private directory for review/reproduction (including the archived code, original snapshot files and forecast):
+
+```bash
+python prediction_accuracy.py export --ledger private/accuracy.sqlite3 --forecast-id "$FORECAST_ID" --out-dir private/forecast_review
+```
+
+### Attach a final outcome
+
+After the entire matchup closes, independently verify that official results are final and obtain a fresh final provider snapshot with **actual** capture time, not conversion time. Start with the Phase 5.3 adapter's matchup output (using the same team orientation and league/week). Add `outcome_schema_version: 1`, and `validation.final_results_verified: true` **only after checking the actual provider result for each scoring category**. Supply a root `category_leaders` map with all 9 NetMon or 13 PWT categories, values `"ours"`, `"opponent"`, `"tie"`, or `"unknown"`. Example partial illustration (not sufficient for scoring):
+
+```json
+{
+  "outcome_schema_version": 1,
+  "status": "postevent",
+  "captured_at_utc": "2026-12-28T03:00:00Z",
+  "category_leaders": {"fg_pct":"ours","ft_pct":"tie","3pm":"opponent"}
+}
+```
+
+Retain league/week, both team IDs and all final current count/makes/attempt totals from the adapter, `validation.current_totals_complete` and verified final-results flag; complete the category map. Never set a blank provider result to zero or infer it from standings. Category leaders are **provider-attested** by the user; this command does not independently call Flaim. Counting contradictions are blocked; ratio ties or other discrepancies versus exact aggregate ratios are explicitly flagged. Overall actual outcome is derived from scored category wins/losses (unknown if any category unknown), not a league playoff tiebreaker.
+
+```bash
+python prediction_accuracy.py outcome --ledger private/accuracy.sqlite3 --final private/final_matchup.json --final-confirmed
+```
+
+The capture must be at/after every archived forecast's verified matchup end and at/before runtime. A repeated identical final capture is idempotent. For an independently verified provider correction, supply the exact latest outcome ID with `--supersedes "$LATEST_OUTCOME_ID"` and a newer actual capture; prior results remain archived.
+
+### Evaluate accuracy
+
+```bash
+python prediction_accuracy.py evaluate --ledger private/accuracy.sqlite3 --out private/accuracy_report.json
+```
+
+The report verifies record and evidence hashes, separates league/model configurations, uses the **earliest** archived forecast per distinct matchup/model in its primary groups, and reports pending outcomes. Lead-time groups (under 6h, 6–24h, 24h+) separately choose the earliest in each bucket; these groups can overlap in matches and must not be pooled. Model identity includes code hashes, settings, seed/trials and Python version. Reported metrics:
+
+- Multiclass Brier score (sum of squared class probability errors, range 0–2), log loss (floor probability at 1e-15, clipped cases counted), and unique-modal outcome accuracy. A tied modal prediction abstains. Unknown actual category results or positive simulated unknown mass are excluded with counts.
+- Paired Brier comparison to a naive deterministic current category/matchup leader, using only identical eligible examples. No future-data-based baseline.
+- Per-category/side and signed-margin median forecast MAE, RMSE, bias and simulated p10–p90 interval coverage, each in native units. Ratios are decimal fractions; do not average unlike units.
+- Five equal-width reliability bins for the simulated probability of our win, with sample counts, mean simulated probability and observed win rate.
+- Insufficient-sample flag until at least 30 distinct scored matchups per model/league. This is a chosen review threshold, not proof of calibration or statistical independence. No automatic fitting, weight changes, promotion, or claims of model superiority. Issuance selection and missing final outcomes can bias scores.
+
+The metrics evaluate the archived forecast, conditional on originally assumed future starts. They cannot establish the causal value of unexecuted add/drop scenarios or counterfactual roster outcomes. The live matchup accuracy sample starts empty and accrues only from prospective archive runs plus verified final outcomes.
+
+### Exploratory historical player testing
+
+```bash
+python walkforward_backtest.py --stats output/player_game_logs.csv --source-as-of "$ACTUAL_STATS_CAPTURE_UTC" --out private/exploratory_backtest.json
+```
+
+Each confirmed appearance is tested only after a player has at least five appearances on earlier NBA Eastern dates. The engine computes all predictions on a date before adding any results on that date. It compares fixed season, last-10 and equal-blend rate heuristics in per-metric MAE, RMSE and bias; paired metrics use only observations defined for all three. Ratio predictions use estimated makes/attempts; actual zero attempts remain undefined. The test is conditional on the player actually appearing; it does not measure DNP risk, roster decisions, calendar eligibility or fantasy league outcomes. The old/corrected source cannot certify knowledge timing. Do not tune the model on this sample then present the same errors as independent holdout evidence.
+
+Phase 5.5 depends on Phase 5.0–5.4 and requires live UAT before production use. Prospective archives and evaluation reports stay private; no collector workflow is changed to publish them.
