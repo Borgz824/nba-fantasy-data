@@ -568,3 +568,88 @@ that connectors, certified artifacts, execution environment and private
 archive persistence are accessible; scheduling alone is not a successful
 unattended run. Until that and prospective official final evaluation are
 verified, keep #5–#10 staged; no production merge or automated roster moves.
+
+## Phase 6.4: Shadow streaming comparison and prospective accuracy aggregation
+
+Two private read-only commands extend the scheduled workflow. They do not
+promote the experimental forecast or streaming optimizer, modify a fantasy
+roster, require the user's remaining-move count, or fit a model.
+
+### Conditional streaming review
+
+Capture one fresh ranked Flaim market response per selected league (up to
+100 rows). Preserve the original response envelope and true capture UTC
+time. The market file is
+`{"market_schema_version":1,"markets":[{"league_id":"...","captured_at_utc":"...","payload":{...}}]}`.
+Use the matching freshly created Phase 6.2/6.3 shadow archive; its original
+conditional baseline, model code, certified source, roster and schedule
+hashes must reconcile. Market capture must be within 10 minutes of the
+matchup capture and fresh within 30 minutes.
+
+```bash
+python shadow_streaming.py --archive private/shadow/ARCHIVE_ID \
+  --market private/market_capture.json --out private/streaming_TIMESTAMP.json \
+  --trials 2000 --max-candidates 20
+```
+
+The comparison is deliberately limited to one hypothetical immediate
+one-for-one swap, at most 20 market candidates by scheduled opportunities
+and recent minutes, and at most three low-minute roster candidates.
+It excludes waivers/unknown acquisition states, tagged agents, identity
+conflicts, insufficient samples, and any player without a literal provider
+position matching a roster slot. Market rows may have position labels
+rather than future verified eligibility; never infer flex eligibility or
+legal transactions from those labels. Provider availability is a snapshot,
+not proof of a legal move. Unknown injury status is not healthy.
+
+The default conservative drop protection excludes injury-tagged or IL
+players, keepers, undroppable/noneditable or missing flags, history gaps,
+recent minutes >=25 or season minutes >=28, and the top 40% of either
+season or last-ten certified per-game category-z-score cohorts (ties
+protected). This is a heuristic, not a long-term fantasy-value model.
+A HOLD is a successful result when no drop clears protection or no slot
+fits. Do not bypass protection to generate an action. The retained primary
+HOLD assignments are fixed and the provider remaining-games volume cap
+remains a heuristic. Model comparisons use the same player/opponent random
+draws per alternative; rankings report win-frequency and expected category
+gain, paired simulation error and category-level trade-offs. The best
+counterfactual is NOT a verified recommendation; no acquisitions are made.
+The user's personal remaining-move budget is not requested or inferred.
+
+### Prospective aggregate accuracy
+
+Use the verified private shadow archive collection and original official
+final provider captures. For older captures, pass one or more previous
+private evaluation reports (Phase 6.3 or Phase 6.4); the engine revalidates
+their embedded raw final provider capture instead of trusting stored metrics.
+Only identical league/week/team finals can score a forecast. Duplicate
+captures and repeat daily forecasts do not multiply the sample. Conflicting
+official final totals/leaders remain blocked until reviewed.
+
+```bash
+python shadow_accuracy.py --shadow-dir private/shadow \
+  --finals private/final_captures.json \
+  --prior-evaluation private/previous_evaluation.json \
+  --out private/accuracy_TIMESTAMP.json
+```
+
+Group by league and exact model code/settings fingerprint. The earliest
+available prospective receipt per matchup is primary. Per group: distinct
+matchups, finalized/pending count, multiclass Brier score, log loss, modal
+accuracy, reliability bins, paired current-leader baseline comparison and
+native-unit category errors/interval coverage. With zero finals, accuracy
+metrics are null, not zero. Other same-matchup forecasts are correlated,
+and multiple leagues should not be pooled as independent observations.
+Thirty distinct scored finals per league/model and positive paired baseline
+Brier skill are a conservative *review* threshold, not automatic promotion;
+a single regular season may not furnish enough observations. No calibration
+or fit is authorized by an operational first-final test. Accuracy requires
+retaining available private receipts, including earlier ones; if any were
+lost, primary selection is provisional.
+
+Both stages are private UAT. A connector caller can fetch the new market
+snapshots after each successful daily capture, run the commands and store
+the output privately. Actual final outcomes, unattended execution, formal
+model performance and verified legal move constraints remain independent
+gates. No simulated gain can unlock a transaction or change the verified
+optimizer's existing requirements.
