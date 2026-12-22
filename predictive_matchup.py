@@ -177,7 +177,7 @@ def preflight(rows,league,snapshot,source_as_of,source_status,crosswalk=None,now
             raise ValueError(f"{side}: one ID-keyed verified remaining-start count per roster player required")
         starts={pid:count_starts(counts[pid]) for pid in ids}
         parts[side]={"team_id":team,"ids":ids,"starts":starts,"base":validate_totals(data.get("current_totals"),lid),
-                     "samples":[]}
+                     "samples":[],"samples_by_id":{}}
     if parts["ours"]["team_id"]==parts["opponent"]["team_id"]:
         raise ValueError("same team on both sides")
     if str(snapshot.get("status","")).lower() in ("postevent","final","completed","complete") and any(
@@ -204,7 +204,7 @@ def preflight(rows,league,snapshot,source_as_of,source_status,crosswalk=None,now
             person=by_pid[pid]
             j=by_join[pid]
             record={"side":side,"player_id":pid,"player":j["player"],"starts":starts,
-                    "match_status":j["match_status"],"identity_method":j["identity_method"],
+                    "match_status":j["match_status"],"espn_athlete_id":j["espn_athlete_id"],"identity_method":j["identity_method"],
                     "identity_warning":j["identity_warning"],"games":j["games"],
                     "injury_status_snapshot":person.get("status")}
             if starts:
@@ -219,6 +219,7 @@ def preflight(rows,league,snapshot,source_as_of,source_status,crosswalk=None,now
                     else:
                         games=[tuple(r[k] for k in METRICS) for r in histories]
                         part["samples"].append((starts,games,games[-10:]))
+                        part["samples_by_id"][pid]=(starts,games,games[-10:])
                         record["recent_sample_games"]=len(games[-10:])
                         record["latest_observed_game_utc"]=histories[-1]["game_date_utc"]
             audit.append(record)
