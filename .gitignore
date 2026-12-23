@@ -13,3 +13,4 @@ private/
 *.db
 *crosswalk*.json
 *identity_review*.json
+collector-watch/
