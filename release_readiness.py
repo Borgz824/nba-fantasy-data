@@ -22,11 +22,14 @@ CI_NAME = "Validate Fantasy Data"
 MANILA = ZoneInfo("Asia/Manila")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 MARKER = "SHADOW_UAT_RECEIPT_V1"
+# Hourly condition watches may be dispatched shortly before their nominal slot.
+# Bounded, not configurable by evidence; retain actual timestamps unmodified.
+MAX_EARLY_DISPATCH = timedelta(minutes=20)
 LIMITS = [
     "CI and automation snapshots must come from authorized connectors for the exact queried commit/task; local JSON is not signed attestation.",
     "Recovery proves only the expected inventory supplied by the authorized Library lookup, not that an unknown earlier receipt never existed.",
     "One observed successful scheduled execution is an operational review gate, not a reliability guarantee.",
-    "Schedule validation uses the approved hourly condition-watch anchor, matching completed result, and revalidated completed-slate authorization; quiet polls, pre-game checks and manual runs never clear the primary gate.",
+    "Schedule validation uses the approved hourly condition-watch anchor, matching completed result, and revalidated completed-slate authorization; observed dispatch may start at most 20 minutes before its nominal slot. Quiet polls, pre-game checks and manual runs never clear the primary gate.",
     "One evaluated prospective final per league is an end-to-end evaluation gate; 30 distinct finals and positive paired Brier skill per league/model are a separate statistical review gate.",
     "No production promotion, model fitting, legally verified future starts, transaction validation, merge or roster mutation is implemented.",
 ]
@@ -135,10 +138,10 @@ def schedule_gate(observation, report, root, candidate, task_id, first_due, now)
             raise ValueError("no complete matching scheduled result")
         due = timestamp(r["scheduled_for"]);start = timestamp(r["started_at"]);end = timestamp(r["completed_at"])
         if (due < anchor or (due-anchor).total_seconds()%3600!=0
-                or not due <= start <= end <= now or timestamp(z["scheduled_for"]) != due
+                or not due-MAX_EARLY_DISPATCH <= start <= end <= now or timestamp(z["scheduled_for"]) != due
                 or not start <= timestamp(z["created_at"]) <= now):
             raise ValueError("not observed at configured schedule")
-        if not start <= timestamp(report["run_utc"]) <= end:
+        if not start <= timestamp(report["run_utc"]) <= end or timestamp(report["run_utc"]) > timestamp(z["created_at"]):
             raise ValueError("report outside scheduled run")
         aid=report["forecast_archive"]["archive_id"]
         if not HEX.fullmatch(aid):raise ValueError("invalid scheduled archive ID")
@@ -146,7 +149,8 @@ def schedule_gate(observation, report, root, candidate, task_id, first_due, now)
         marker=schedule_marker(report,rec,candidate,root/aid)
         if marker not in z["content_text"].replace("`","").splitlines():
             raise ValueError("scheduled result lacks exact archived report marker")
-        return gate(True, "matching completed scheduled result and archived two-league report observed", run_id=r["id"])
+        return gate(True, "matching completed scheduled result and archived two-league report observed", run_id=r["id"], scheduled_for=due.isoformat(),
+                    started_at=start.isoformat(), start_offset_seconds=(start-due).total_seconds())
     except ERRORS:
         return gate(False, "no matching completed scheduled result for this candidate")
 

@@ -106,6 +106,61 @@ class ReadinessTests(unittest.TestCase):
         a["run_details"]["run_history"]={"runs":[r]}
         self.assertEqual(check(),"PASS")
         a["run_details"]["run_history"]={"runs":[]};self.assertEqual(check(),"BLOCKED")
+    def test_condition_watch_early_dispatch_uses_actual_time_not_nominal(self):
+        # Synthetic metadata only. Use an actual bound fixture issued before
+        # the nominal hour; never rewrite timestamps of an archived report.
+        from zoneinfo import ZoneInfo
+        due=(ISSUE+timedelta(minutes=10)).astimezone(ZoneInfo("Asia/Manila"))
+        issue=ISSUE
+        now=due-timedelta(minutes=2)
+        anchor=due-timedelta(hours=12)
+        root=self.root
+        report=self.report
+        marker=schedule_marker(report,read_archive(root/self.aid),SHA,root/self.aid)
+        run={"id":"early-run","recorded_status":"completed","scheduled_for":due.isoformat(),
+             "started_at":(due-timedelta(minutes=15,seconds=30)).isoformat(),
+             "completed_at":(issue+timedelta(minutes=4)).isoformat()}
+        result={"run_id":"early-run","scheduled_for":due.isoformat(),"created_at":(issue+timedelta(minutes=3)).isoformat(),
+                "content_text":marker,"is_failure_message":False,"requires_user_action":False,"content_truncated":False}
+        obs={"id":TASK,"is_enabled":True,"schedule_status":"active","default_timezone":"Asia/Manila",
+             "timing_mode":"condition_watch","schedule":"BEGIN:VEVENT\nDTSTART;TZID=Asia/Manila:"+anchor.strftime("%Y%m%dT%H%M%S")+"\nRRULE:FREQ=HOURLY\nEND:VEVENT",
+             "run_details":{"last_run":run,"latest_result":result}}
+        check=lambda a=obs,r=report,c=SHA: schedule_gate(a,r,root,c,TASK,anchor,now)
+        q=check()
+        self.assertEqual(q["status"],"PASS")
+        self.assertEqual(q["start_offset_seconds"],-930)
+        self.assertEqual(q["scheduled_for"],(ISSUE+timedelta(minutes=10)).isoformat())
+        # At the inclusive bound, but never a fraction of a second earlier.
+        for seconds,expected in ((1200,"PASS"),(1200.000001,"BLOCKED"),(3600,"BLOCKED")):
+            with self.subTest(early_seconds=seconds):
+                a=copy.deepcopy(obs);a["run_details"]["last_run"]["started_at"]=(due-timedelta(seconds=seconds)).isoformat()
+                self.assertEqual(check(a)["status"],expected)
+        # Other evidence cannot be bypassed by an accepted dispatch offset.
+        for target,field,value in (
+            ("run","recorded_status","no_update"),
+            ("run","completed_at",(issue-timedelta(seconds=1)).isoformat()),
+            ("run","started_at",(issue+timedelta(seconds=1)).isoformat()),
+            ("run","completed_at",(now+timedelta(seconds=1)).isoformat()),
+            ("result","created_at",(issue-timedelta(seconds=1)).isoformat()),
+            ("result","scheduled_for",(due+timedelta(hours=1)).isoformat()),
+            ("result","run_id","manual-test"),
+            ("result","requires_user_action",True),
+            ("result","is_failure_message",True),
+            ("result","content_text","no report"),
+            ("result","content_truncated",True),
+        ):
+            with self.subTest(target=target,field=field,value=value):
+                a=copy.deepcopy(obs);a["run_details"]["last_run" if target=="run" else "latest_result"][field]=value
+                self.assertEqual(check(a)["status"],"BLOCKED")
+        self.assertEqual(check(c="b"*40)["status"],"BLOCKED")
+        a=copy.deepcopy(obs);a["id"]="another-monitor";self.assertEqual(check(a)["status"],"BLOCKED")
+        a=copy.deepcopy(obs);a["run_details"]["last_run"]={"id":"quiet","recorded_status":"no_update"}
+        a["run_details"]["run_history"]={"runs":[run,copy.deepcopy(run)]}
+        self.assertEqual(check(a)["status"],"BLOCKED")
+        a["run_details"]["run_history"]={"runs":[run]}
+        self.assertEqual(check(a)["status"],"PASS")
+        bad=copy.deepcopy(report);bad["postgame_trigger"]["schedule"]["games"][0]["status"]="live"
+        self.assertEqual(check(r=bad)["status"],"BLOCKED")
     def test_completed_slate_required_before_artifact(self):
         s=copy.deepcopy(self.schedule);s["games"].append({"id":"pending","scheduled":"2026-12-22T03:00:00Z","home":"LAL","away":"GSW","status":"live"})
         self.assertEqual(authorize(s,[],self.out,ISSUE)["status"],"WAIT_SLATE")
