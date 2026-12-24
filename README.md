@@ -819,3 +819,30 @@ once, then stay quiet and retry on future checks when evidence changes.
 Pre-game and exception monitoring remains independent and no longer triggers
 post-game recovery. No change to financial or other automations, no roster
 mutation and no automatic merge or production promotion.
+
+
+## Phase 6.8: Bounded condition-watch dispatch timing
+
+An hourly condition watch can be dispatched before its nominal scheduled
+occurrence. Release review accepts a recorded start up to **20 minutes early**
+relative to the exact scheduled occurrence (inclusive), using the connector's
+unaltered timestamps. This is an explicit bounded compatibility allowance,
+not a change to the hourly cadence, not a pre-game/report timing target, and
+not authority to infer a completed slate. The nominal occurrence must still
+lie on or after the approved Asia/Manila hourly anchor, both the actual run
+and result must refer to that occurrence and matching run ID, and the actual
+start, report issue, result creation, completion and audit times must satisfy
+the existing chronology checks. In particular, a result cannot predate its
+report, and the run may have actually completed before its nominal slot.
+A start more than 20 minutes early, wrong task/slot, failure, missing result,
+wrong candidate marker, invalid receipt or report outside the actual run
+remains blocked. Delayed starts are still subject to the existing matching
+run/slot and chronology checks. Review output records the actual start offset.
+
+This changes only the release audit's timing interpretation. It does not
+change schedule or trigger execution, collector authorization, archive hashes,
+post-game deduplication, private evidence, model or transaction gates.
+The existing marker remains bound to its original exact candidate SHA;
+an audit under a different candidate must not reuse that marker as fresh
+candidate evidence. Existing approved monitors remain on their pinned SHA
+until an explicit replacement is approved. No automatic production promotion.
