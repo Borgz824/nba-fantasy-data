@@ -1,0 +1,25 @@
+{
+  "daily_schema_version": 1,
+  "leagues": [
+    {
+      "league_id": "478.l.31010",
+      "rosters": "rosters.json",
+      "matchup": "netmon_matchup.json",
+      "trials": 5000,
+      "seed": 42,
+      "recent_weight": 0.5,
+      "archive_forecast": false,
+      "record_final": false
+    },
+    {
+      "league_id": "478.l.33011",
+      "rosters": "rosters.json",
+      "matchup": "pwt_matchup.json",
+      "trials": 5000,
+      "seed": 42,
+      "recent_weight": 0.5,
+      "archive_forecast": false,
+      "record_final": false
+    }
+  ]
+}
